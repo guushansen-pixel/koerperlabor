@@ -61,6 +61,8 @@ table.t { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8
 #modal > div { background: var(--card); width: 100%; max-width: 560px; border-radius: 16px 16px 0 0; padding: 16px 16px calc(var(--sab) + 16px); }
 #modal h3 { margin: 0 0 6px; }
 .btns { display: flex; gap: 8px; margin-top: 12px; } .btns button { flex: 1; }
+.qdot { display: inline-block; width: .7em; height: .7em; border-radius: 50%; margin-right: .4em; }
+.qdot.good { background: var(--good); } .qdot.warn { background: var(--warn); } .qdot.bad { background: var(--bad); }
 </style>
 </head>
 <body>
@@ -111,6 +113,8 @@ function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<':
 const METRICS = [
   { k: 'puls', f: 'hr', label: 'Puls', unit: '/min', d: 0, json: 'lab_puls' },
   { k: 'puls', f: 'rmssd', label: 'HRV (RMSSD)', unit: 'ms', d: 0, json: 'lab_rmssd' },
+  // SDNN ohne json: bleibt in App und Verlauf, das Health-OS-Format aendert sich nicht.
+  { k: 'puls', f: 'sdnn', label: 'HRV (SDNN)', unit: 'ms', d: 0 },
   { k: 'reaktion', f: 'ms', label: 'Reaktion', unit: 'ms', d: 0, json: 'lab_reaktion_ms' },
   { k: 'wach', f: 'ms', label: 'Wach-Check Reaktion', unit: 'ms', d: 0, json: 'lab_wach_ms' },
   { k: 'wach', f: 'lapses', label: 'Wach-Check Aussetzer', unit: 'mal', d: 0, json: 'lab_wach_aussetzer' },
@@ -124,11 +128,14 @@ const METRICS = [
   { k: 'tempo', f: 'rueck', label: 'Tempo Ablassen', unit: 's', d: 1 },
   { k: 'tritt', f: 'spm', label: 'Trittfrequenz', unit: '/min', d: 0 },
   { k: 'resonanz', f: 'rate', label: 'Resonanz-Atmung', unit: '/min', d: 1 }];
-const MIN_QUALITY = 0.6;
+const MIN_QUALITY = 0.6, GOOD_QUALITY = 0.8;
+// Signal-Ampel: gruen ab 80 %, gelb ab 60 % (HRV gewertet), sonst rot (HRV verworfen).
+function qualityLight(q) { return q >= GOOD_QUALITY ? { c: 'good', t: 'gut' } : q >= MIN_QUALITY ? { c: 'warn', t: 'brauchbar' } : { c: 'bad', t: 'unruhig' }; }
+function qualityDot(q) { const l = qualityLight(q); return '<span class="qdot ' + l.c + '"></span>Signal ' + l.t + ' (' + Math.round(q * 100) + ' %)'; }
 // Wert einer Messgroesse an einem Tag; HRV nur bei brauchbarem Signal.
 function val(day, m) {
   const r = day && day[m.k]; if (!r || r[m.f] == null) return null;
-  if (m.k === 'puls' && m.f === 'rmssd' && !(r.quality >= MIN_QUALITY)) return null;
+  if (m.k === 'puls' && (m.f === 'rmssd' || m.f === 'sdnn') && !(r.quality >= MIN_QUALITY)) return null;
   return r[m.f];
 }
 function median(a) { if (!a.length) return NaN; const s = Array.from(a).sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; }
@@ -187,13 +194,13 @@ function analyzePPG(ts, vs, skip) {
   const med = median(plaus), ok = ibi.map(d => Math.abs(d - med) <= 0.25 * med), good = ibi.filter((d, i) => ok[i]);
   let sq = 0, c = 0;
   for (let i = 1; i < ibi.length; i++) if (ok[i] && ok[i - 1]) { sq += (ibi[i] - ibi[i - 1]) * (ibi[i] - ibi[i - 1]); c++; }
-  return { hr: 60 / mean(good), rmssd: c >= 10 ? Math.sqrt(sq / c) * 1000 : null, quality: good.length / ibi.length, beats: good.length, t: pt.slice(1), ibi, okIbi: ok };
+  return { hr: 60 / mean(good), rmssd: c >= 10 ? Math.sqrt(sq / c) * 1000 : null, sdnn: good.length >= 10 ? std(good) * 1000 : null, quality: good.length / ibi.length, beats: good.length, t: pt.slice(1), ibi, okIbi: ok };
 }
 // Besseren der beiden Farbkanaele nehmen (Rot uebersteuert mit Blitz auf manchen Geraeten).
 function bestPPG(S, skip) {
   const a = analyzePPG(S.t, S.r, skip), b = analyzePPG(S.t, S.g, skip), score = r => r ? r.quality * r.beats : -1;
   const best = score(a) >= score(b) ? a : b;
-  return best ? { hr: Math.round(best.hr * 10) / 10, rmssd: best.rmssd == null ? null : Math.round(best.rmssd), quality: Math.round(best.quality * 100) / 100, kanal: best === a ? 'rot' : 'gruen' } : null;
+  return best ? { hr: Math.round(best.hr * 10) / 10, rmssd: best.rmssd == null ? null : Math.round(best.rmssd), sdnn: best.sdnn == null ? null : Math.round(best.sdnn), quality: Math.round(best.quality * 100) / 100, kanal: best === a ? 'rot' : 'gruen' } : null;
 }
 
 // Spruenge: Im Flug misst der Sensor fast 0 (freier Fall). Flugzeit T zwischen
@@ -483,7 +490,7 @@ let WACH_SEC = 180;       // veraenderbar, damit sich der Test im Browser abkuer
 const TESTS = {
   puls: { name: 'Puls & HRV', dur: 65,
     intro: '<p>Lege eine Fingerkuppe locker auf die Hauptkamera und den Blitz auf der Rückseite, sodass beide bedeckt sind. Nicht fest drücken. Hand ablegen, ruhig sitzen, normal atmen. Die Messung dauert 60 Sekunden und startet, sobald der Finger erkannt ist.</p>',
-    note: r => r.quality < MIN_QUALITY ? 'Signal unruhig (' + Math.round(r.quality * 100) + ' %): Puls ist ein Schätzwert, HRV wird nicht gewertet. Finger lockerer auflegen und ruhig halten.' : 'Signal ' + Math.round(r.quality * 100) + ' % · HRV aus der Kamera ist ein Näherungswert.',
+    note: r => qualityDot(r.quality) + (r.quality < MIN_QUALITY ? ': Puls ist ein Schätzwert, HRV wird nicht gewertet. Finger lockerer auflegen und ruhig halten.' : ' · HRV aus der Kamera ist ein Näherungswert.'),
     start(ok, fail) {
       body('<div class="center"><div class="big" id="p-bpm">–</div><div class="muted" id="p-hint">Kamera startet …</div></div><canvas class="trace" id="p-trace"></canvas><div class="bar"><i id="p-bar"></i></div>');
       const tok = RUN.token;
@@ -503,7 +510,7 @@ const TESTS = {
           const el = (t - t0) / 1000; S.t.push(el); S.r.push(r); S.g.push(g);
           if (++n % 15 === 0) {
             $('p-bar').style.width = Math.min(100, el / PULS_SEC * 100) + '%'; drawTrace($('p-trace'), S.r.slice(-150));
-            if (el > 10) { const k = S.t.findIndex(x => x >= el - 10), live = analyzePPG(S.t.slice(k).map(x => x - S.t[k]), S.r.slice(k), 0); $('p-bpm').textContent = live ? Math.round(live.hr) : '–'; }
+            if (el > 10) { const k = S.t.findIndex(x => x >= el - 10), live = analyzePPG(S.t.slice(k).map(x => x - S.t[k]), S.r.slice(k), 0); $('p-bpm').textContent = live ? Math.round(live.hr) : '–'; $('p-hint').innerHTML = live ? qualityDot(live.quality) : '<span class="qdot bad"></span>Kein Puls erkennbar, ruhig halten'; }
           }
           if (el >= PULS_SEC) { cam.close(); buzz(120); const res = bestPPG(S, PULS_SKIP); if (res) ok(res); else fail('Kein Puls erkennbar. Finger locker auflegen, Blitz und Kamera bedecken.'); }
         };
@@ -951,15 +958,18 @@ function klTests() {
     }
     const ib = []; for (let i = 1; i < beats.length; i++) ib.push(beats[i] - beats[i - 1]);
     let s = 0; for (let i = 1; i < ib.length; i++) s += (ib[i] - ib[i - 1]) * (ib[i] - ib[i - 1]);
-    return { ts, vs, rmssd: Math.sqrt(s / (ib.length - 1)) * 1000 };
+    return { ts, vs, rmssd: Math.sqrt(s / (ib.length - 1)) * 1000, sdnn: std(ib) * 1000 };
   };
   let P = ppg(() => 60 / 72, 60, 0.4), A = analyzePPG(P.ts, P.vs, 4);
   t('Puls 72 erkannt', A && near(A.hr, 72, 0.7), A && A.hr.toFixed(2));
   t('Puls 72: Signalqualitaet', A && A.quality > 0.95, A && A.quality);
   t('HRV-Grundrauschen bei gleichmaessigem Puls unter 12 ms', A && A.rmssd < 12, A && A.rmssd.toFixed(1));
+  t('SDNN bei gleichmaessigem Puls unter 12 ms', A && A.sdnn != null && A.sdnn < 12, A && A.sdnn && A.sdnn.toFixed(1));
   P = ppg(tb => 1.0 + 0.06 * Math.sin(2 * Math.PI * 0.1 * tb), 60, 0.4); A = analyzePPG(P.ts, P.vs, 4);
   t('Puls 60 mit Atemschwankung', A && near(A.hr, 60, 1.2), A && A.hr.toFixed(2));
   t('HRV liegt in der Naehe des wahren Werts', A && near(A.rmssd, P.rmssd, 10), A && (A.rmssd.toFixed(1) + ' statt ' + P.rmssd.toFixed(1)));
+  t('SDNN liegt in der Naehe des wahren Werts', A && A.sdnn != null && near(A.sdnn, P.sdnn, 10), A && A.sdnn && (A.sdnn.toFixed(1) + ' statt ' + P.sdnn.toFixed(1)));
+  t('Signal-Ampel: Grenzen 80 % und 60 %', qualityLight(0.85).c === 'good' && qualityLight(0.8).c === 'good' && qualityLight(0.7).c === 'warn' && qualityLight(0.59).c === 'bad');
   P = ppg(() => 60 / 110, 40, 0.4); A = analyzePPG(P.ts, P.vs, 4);
   t('Puls 110 erkannt', A && near(A.hr, 110, 1.5), A && A.hr.toFixed(2));
   const noiseT = [], noiseV = []; for (let i = 0; i < 1500; i++) { noiseT.push(i / 30); noiseV.push(200 + (rnd() - 0.5) * 2); }
@@ -1044,8 +1054,8 @@ function klTests() {
 
   // Werte, Schnitt, Export
   const days = {}; ['2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13'].forEach((d, i) => { days[d] = { datum: d, reaktion: { ms: 280 + i * 10, fehl: 0 }, puls: { hr: 60, rmssd: 40, quality: i === 0 ? 0.3 : 0.9 } }; });
-  t('Schnitt = Median frueherer Tage', baseline(METRICS[2], days, '2026-11-14') === 295);
-  t('Schnitt erst ab 3 Werten', baseline(METRICS[2], days, '2026-11-12') === null);
+  t('Schnitt = Median frueherer Tage', baseline(METRICS.find(m => m.k === 'reaktion'), days, '2026-11-14') === 295);
+  t('Schnitt erst ab 3 Werten', baseline(METRICS.find(m => m.k === 'reaktion'), days, '2026-11-12') === null);
   t('HRV bei schlechtem Signal zaehlt nicht', val(days['2026-11-10'], METRICS[1]) === null && val(days['2026-11-11'], METRICS[1]) === 40);
   const day = { datum: '2026-11-14', zeit: '06:40', puls: { hr: 58.4, rmssd: 42, quality: 0.93 }, reaktion: { ms: 285, fehl: 1 }, sprung: { cm: 24.5, alle: [22, 24.5] } };
   const txt = labText(day);

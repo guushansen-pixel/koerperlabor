@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3 (code 4) – 2026-11-30
+
+Ideen aus dem Vergleich mit der freien App Lens HRV.
+
+- Puls & HRV misst zusätzlich **SDNN** (Streuung der Schlagabstände). Steht
+  in App und Verlauf, geht aber nicht in den Health-OS-Export (Format
+  unverändert).
+- **Signal-Ampel**: Während der Messung und im Ergebnis ein Punkt in Grün
+  (ab 80 %), Gelb (ab 60 %, HRV wird gewertet) oder Rot (darunter, HRV wird
+  verworfen).
+- Selbsttest 54/54.
+
 ## 1.2 (code 3) – 2026-11-16
 
 Drei Einzeltests unter "Training und Atmung". Sie gehören nicht zum

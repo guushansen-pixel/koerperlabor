@@ -108,3 +108,8 @@ die grobe Pulsschwankung im Atemtakt, nicht RMSSD. Am Gerät offen: ob die
 Kamera das fünfmal 75 s sauber liefert, wie warm der Blitz am Finger wird,
 ob das Handy am Arm für den Tempo-Wächter fest genug sitzt und ob die Töne
 beim Training hörbar sind, und die Trittfrequenz gegen Mitzählen.
+
+v1.3 (code 4, 2026-11-30): SDNN (`analyzePPG` liefert `sdnn`, Metrik ohne
+`json`, also nicht im Health-OS-Export) und Signal-Ampel (`qualityLight`,
+`qualityDot`, Grenzen `GOOD_QUALITY` 0,8 / `MIN_QUALITY` 0,6) live und im
+Ergebnis. Selbsttest 54/54; Ampel im Browser angesehen. Am Gerät offen.

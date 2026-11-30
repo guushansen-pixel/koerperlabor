@@ -95,7 +95,7 @@ haben bewusst kein Exportfeld (`METRICS` ohne `json`). Das Format ist eine Schni
 
 ## Datenmodell (localStorage)
 
-- `koerperlabor.days.v1`: Datum → `{datum, zeit, puls: {hr, rmssd, quality,
+- `koerperlabor.days.v1`: Datum → `{datum, zeit, puls: {hr, rmssd, sdnn, quality,
   kanal}, reaktion: {ms, fehl}, tapping: {tps}, merken: {span}, zittern:
   {mg}, balance: {mg}, sprung: {cm, alle}, atem: {bpm, cv, breaths}, tempo: {reps, hin,
   rueck, ziel, treu, alle}, tritt: {spm, reg}, resonanz: {rate, swing, alle:
