@@ -113,3 +113,9 @@ v1.3 (code 4, 2026-11-30): SDNN (`analyzePPG` liefert `sdnn`, Metrik ohne
 `json`, also nicht im Health-OS-Export) und Signal-Ampel (`qualityLight`,
 `qualityDot`, Grenzen `GOOD_QUALITY` 0,8 / `MIN_QUALITY` 0,6) live und im
 Ergebnis. Selbsttest 54/54; Ampel im Browser angesehen. Am Gerät offen.
+
+Health-OS-Tagesbericht (2026-12-02): `android-src/HealthOsBridge.java` (Kopie aus
+`../health-logger`, dort das Original) liefert den heutigen Export beim
+Speichern still an HealthLog (`healthOsToday()` am Ende der Web-App). Format
+des Exports nicht aendern, ohne den Debrief-Skill mitzuziehen. Am Geraet
+ungetestet.

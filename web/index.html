@@ -94,7 +94,7 @@ const K = { set: 'koerperlabor.settings.v1', days: 'koerperlabor.days.v1' };
 const DEFAULT_SETTINGS = { schema: 1, check: ['puls', 'reaktion', 'tapping', 'zittern', 'sprung'], sound: true, lastExport: null };
 let saveOk = true;
 function load(k, fb) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? fb : v; } catch (e) { return fb; } }
-function store(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { saveOk = false; } }
+function store(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { saveOk = false; } healthOsPush(); }
 const db = { settings: Object.assign({}, DEFAULT_SETTINGS, load(K.set, {})), days: load(K.days, {}) };
 function saveAll() { store(K.set, db.settings); store(K.days, db.days); }
 function migrate() { if (!db.settings.schema) db.settings.schema = 1; }
@@ -1072,6 +1072,20 @@ function klTests() {
 window.klTests = klTests;
 if (/[?&]debug=1/.test(location.search)) window.KL_TEST = klTests();
 route();
+
+// ---- Health-OS-Tagesbericht: heutigen Export still an HealthLog geben ----
+// (android-src/HealthOsBridge.java -> window.HealthOS). Ohne HealthLog passiert nichts.
+var hosTimer = 0;
+function healthOsPush() {
+  if (!window.HealthOS) return;
+  clearTimeout(hosTimer);
+  hosTimer = setTimeout(function () { try { var t = healthOsToday(); if (t) window.HealthOS.send(today(), t); } catch (e) { /* nie die App stoeren */ } }, 1500);
+}
+function healthOsToday() {
+  const d = db.days[today()];
+  return d && Object.keys(d).some(k => k !== 'datum' && k !== 'zeit') ? labText(d) : '';
+}
+setTimeout(healthOsPush, 3000);   // auch beim Start: was heute schon da ist
 </script>
 </body>
 </html>
