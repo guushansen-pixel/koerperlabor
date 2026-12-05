@@ -12,6 +12,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Native Bruecke, aus der Web-App erreichbar als window.KlAndroid.
@@ -22,6 +26,12 @@ import java.nio.charset.StandardCharsets;
  * openFile(): System-Dateiauswahl; ist die Datei gelesen, ruft die Bruecke
  *   window.klFileReady(), die Web-App holt den Inhalt per takePickedFile().
  * shareText(text): Android-Teilen-Menue (z.B. an die Claude-App).
+ * faceDetect(jpegBase64): Gesicht im Frontkamera-Bild suchen (seit 1.7, fuer
+ *   den Puls aus dem Gesicht; Kopie aus sehkraft-trainer). android.media.
+ *   FaceDetector, laeuft komplett auf dem Geraet, kein Modell-Download.
+ *   Antwort asynchron als window.klFace({eyes,x,y,conf,w,h}); eyes =
+ *   Augenabstand in Pixeln, x/y = Mitte zwischen den Augen, 0 = kein Gesicht.
+ *   Liefert false, solange noch ein Bild in Arbeit ist. Nichts wird gespeichert.
  *
  * Die Quelle liegt in koerper-labor\android-src und wird von build.ps1 ins
  * generierte Projekt kopiert; MainActivity leitet onActivityResult an
@@ -41,6 +51,56 @@ public class FileBridge {
     FileBridge(Activity activity, WebView webView) {
         this.activity = activity;
         this.webView = webView;
+    }
+
+    // ---- Gesichtserkennung fuer den Puls aus dem Gesicht (seit 1.7) ----
+    private final ExecutorService faceExec = Executors.newSingleThreadExecutor();
+    private final AtomicBoolean faceBusy = new AtomicBoolean(false);
+    private android.media.FaceDetector detector;
+    private int detW, detH;
+
+    @JavascriptInterface
+    public boolean faceDetect(final String jpegBase64) {
+        if (jpegBase64 == null || !faceBusy.compareAndSet(false, true)) return false;
+        faceExec.execute(() -> {
+            String out = "{\"eyes\":0,\"err\":1}";
+            try {
+                byte[] bytes = android.util.Base64.decode(jpegBase64, android.util.Base64.DEFAULT);
+                android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                o.inPreferredConfig = android.graphics.Bitmap.Config.RGB_565;
+                android.graphics.Bitmap bm = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+                if (bm != null) {
+                    int w = bm.getWidth() & ~1, h = bm.getHeight();
+                    // FaceDetector braucht gerade Breite und RGB_565.
+                    if (w != bm.getWidth() || bm.getConfig() != android.graphics.Bitmap.Config.RGB_565) {
+                        android.graphics.Bitmap c = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.RGB_565);
+                        new android.graphics.Canvas(c).drawBitmap(bm, 0, 0, null);
+                        bm = c;
+                    }
+                    if (detector == null || detW != w || detH != h) {
+                        detector = new android.media.FaceDetector(w, h, 1);
+                        detW = w; detH = h;
+                    }
+                    android.media.FaceDetector.Face[] faces = new android.media.FaceDetector.Face[1];
+                    int n = detector.findFaces(bm, faces);
+                    if (n > 0 && faces[0] != null) {
+                        android.graphics.PointF p = new android.graphics.PointF();
+                        faces[0].getMidPoint(p);
+                        out = String.format(Locale.US, "{\"eyes\":%.2f,\"x\":%.1f,\"y\":%.1f,\"conf\":%.2f,\"w\":%d,\"h\":%d}",
+                            faces[0].eyesDistance(), p.x, p.y, faces[0].confidence(), w, h);
+                    } else {
+                        out = String.format(Locale.US, "{\"eyes\":0,\"w\":%d,\"h\":%d}", w, h);
+                    }
+                    bm.recycle();
+                }
+            } catch (Throwable t) {
+                // Antwort bleibt {eyes:0, err:1}
+            } finally {
+                faceBusy.set(false);
+            }
+            js("klFace", out);
+        });
+        return true;
     }
 
     @JavascriptInterface

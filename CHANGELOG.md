@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7 (code 8) – 2026-12-05
+
+- **Puls per Gesicht** (Einzeltest, 40 s): Die Frontkamera misst den Puls aus feinen Farbschwankungen der Haut an Stirn und Wangen (rPPG, POS-Verfahren nach Wang et al. 2017, Puls aus dem Spektrum, Güte aus dem Signal-Rausch-Abstand). Bild mit Oval und Messflächen; das Gesicht findet die eingebaute Android-Gesichtserkennung (wie in Sehkraft). Nur Puls, keine HRV. Zum Vergleich steht die Finger-Messung vom selben Tag dabei. Nicht im Morgen-Check (lässt sich dort zuschalten) und **nicht im Health-OS-Export**.
+
 ## 1.6 (code 7) – 2026-12-05
 
 - **Fix Resonanz-Atmung:** `rsaSwing` verwarf knappe Messfenster, wenn die Atemperiode keine ganze Zahl an Proben ergab (z. B. 5,5 pro Minute). Geprüft wird jetzt auf ganze Atemzüge, wie schon in Breathe Well. Neuer Test dafür.
