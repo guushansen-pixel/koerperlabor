@@ -119,3 +119,5 @@ Health-OS-Tagesbericht (2026-12-02): `android-src/HealthOsBridge.java` (Kopie au
 Speichern still an HealthLog (`healthOsToday()` am Ende der Web-App). Format
 des Exports nicht aendern, ohne den Debrief-Skill mitzuziehen. Am Geraet
 ungetestet.
+
+v1.6 (code 7, 2026-12-05): Fix in `rsaSwing` (ganze Atemzüge zählen statt `n < 3*per`, wie in Breathe Well), Test „knappes Fenster mit krummer Periode“. Neu gebaut mit Backup-Retry-Template. Selbsttest 55/55.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6 (code 7) – 2026-12-05
+
+- **Fix Resonanz-Atmung:** `rsaSwing` verwarf knappe Messfenster, wenn die Atemperiode keine ganze Zahl an Proben ergab (z. B. 5,5 pro Minute). Geprüft wird jetzt auf ganze Atemzüge, wie schon in Breathe Well. Neuer Test dafür.
+- Neu gebaut mit dem apk-builder-Template vom 2026-12-05: Die gemeinsame Sicherung versucht es nach einem Fehlschlag schon nach 1 h wieder statt nach 20 h. Dazu `HealthOsBridge.history()` (HealthLog-Verlauf, ab HealthLog 1.7).
+- Versionsanzeige in den Einstellungen stand noch auf 1.2.
+
 ## 1.4 (code 5) – 2026-12-02
 
 - **Health-OS-Tagesbericht:** Körper-Labor legt den heutigen Export beim Speichern still in HealthLogs Briefkasten (`android-src/HealthOsBridge.java`, Kopie aus `../health-logger`, `window.HealthOS.send`), 1,5 s verzögert, auch einmal beim Start. Ohne HealthLog passiert nichts. Der Wrapper bindet die Klasse ein und macht HealthLog per `<queries>` sichtbar. Inhalt: `labText` des heutigen Tages.

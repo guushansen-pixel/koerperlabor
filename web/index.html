@@ -268,8 +268,9 @@ function pvtStats(rts) {
 function rsaSwing(bt, ibi, ok, perMin) {
   const ts = [], hs = []; for (let i = 0; i < ibi.length; i++) if (ok[i]) { ts.push(bt[i] - ibi[i] / 2); hs.push(60 / ibi[i]); }
   if (ts.length < 20) return null;
-  const HZ = 4, x = resample(ts, hs, HZ), per = HZ * 60 / perMin, n = Math.floor(Math.floor(x.length / per) * per);
-  if (n < per * 3) return null;
+  const HZ = 4, x = resample(ts, hs, HZ), per = HZ * 60 / perMin, cyc = Math.floor(x.length / per);
+  if (cyc < 3) return null;   // ganze Atemzuege zaehlen (nicht n < 3*per: rundet bei krummer Periode falsch, Fix 1.6)
+  const n = Math.floor(cyc * per);
   let m = 0; for (let i = 0; i < n; i++) m += x[i]; m /= n;
   let c = 0, q = 0; const w = 2 * Math.PI / per;
   for (let i = 0; i < n; i++) { c += (x[i] - m) * Math.cos(w * i); q += (x[i] - m) * Math.sin(w * i); }
@@ -866,7 +867,7 @@ VIEWS.settings = () => {
     '<div class="card"><h2>Allgemein</h2><label class="c"><input type="checkbox" id="s-snd"' + (s.sound ? ' checked' : '') + '> Töne</label>' +
     '<button class="block" id="s-check">Gerätecheck (Sensoren prüfen)</button></div>' +
     '<div class="card"><h2>Daten</h2><div class="row"><button class="grow" id="s-exp">Backup</button><button class="grow" id="s-imp">Einspielen</button></div></div>' +
-    '<div class="muted small">Körper-Labor v1.2 · kein Medizinprodukt</div>';
+    '<div class="muted small">Körper-Labor v1.6 · kein Medizinprodukt</div>';
   view.querySelectorAll('[data-c]').forEach(c => c.onchange = () => {
     s.check = CHECK_ORDER.filter(id => view.querySelector('[data-c="' + id + '"]').checked); store(K.set, s);
   });
@@ -1022,6 +1023,10 @@ function klTests() {
   rs = rsa(4.5, 4); t('Resonanz: 8 Schläge Schwankung bei 4,5 pro Minute', rs !== null && near(rs, 8, 2), rs);
   rs = rsa(6, 0); t('Resonanz: gleichmäßiger Puls schwankt kaum', rs !== null && rs < 1.5, rs);
   rs = rsa(6, 8, 4.5); t('Resonanz: Schwankung in anderem Takt zählt kaum mit', rs !== null && rs < 5, rs);
+  { // knappes Fenster: gut drei Atemzuege bei krummer Periode (5,5/min = 43,6 Proben je Atemzug) – vor 1.6 verworfen
+    const bt = [], ibi = [], ok = []; let tb = 0; while (tb < 34) { const d = 60 / (62 + 8 * Math.sin(2 * Math.PI * 5.5 / 60 * tb)); tb += d; bt.push(tb); ibi.push(d); ok.push(true); }
+    const sw = rsaSwing(bt, ibi, ok, 5.5); t('Resonanz: knappes Fenster mit krummer Periode zählt', sw !== null && near(sw, 16, 3), sw);
+  }
   t('Resonanz: beste Stufe nur unter brauchbaren', resonanzBest([{ rate: 6, swing: 9, q: 0.9 }, { rate: 5.5, swing: 14, q: 0.9 }, { rate: 5, swing: 30, q: 0.3 }, { rate: 4.5, swing: null, q: 0.9 }]).rate === 5.5 && resonanzBest([{ rate: 6, swing: null, q: 0.9 }]) === null);
   A = analyzePPG(ppg(() => 60 / 72, 60, 0.4).ts, ppg(() => 60 / 72, 60, 0.4).vs, 4);
   t('Puls liefert Schlagzeiten passend zu den Abständen', A && A.t.length === A.ibi.length && A.okIbi.length === A.ibi.length && near(A.t[5] - A.t[4], A.ibi[5], 1e-9));
