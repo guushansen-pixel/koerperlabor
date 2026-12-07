@@ -65,6 +65,37 @@ table.t { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8
 .btns { display: flex; gap: 8px; margin-top: 12px; } .btns button { flex: 1; }
 .qdot { display: inline-block; width: .7em; height: .7em; border-radius: 50%; margin-right: .4em; }
 .qdot.good { background: var(--good); } .qdot.warn { background: var(--warn); } .qdot.bad { background: var(--bad); }
+/* ====================================================================
+   Design 2026 (seit v1.8) - gemeinsame Grundlage aus Breathe Well 2.9,
+   eigene Akzentfarbe Rosé. Nur Tokens und Bausteine, die Regeln oben bleiben.
+   ==================================================================== */
+:root {
+  --bg: #0C1220; --card: #141D30; --line: #22304A; --txt: #E9EEF6; --muted: #8E9BB3;
+  --acc: #FF8FA3; --on-acc: #2B0610; --good: #5BD19A; --bad: #F08A7A; --warn: #F2C14E;
+  --chip: #1B2740; --field: #0A1020; --shadow: 0 1px 0 rgba(255,255,255,0.03) inset, 0 6px 18px rgba(0,0,0,0.25);
+}
+html, body { -webkit-font-smoothing: antialiased; }
+body { background: radial-gradient(120% 50% at 10% -5%, rgba(255,143,163,0.14), transparent 60%), radial-gradient(90% 40% at 100% 0%, rgba(110,140,255,0.12), transparent 60%), var(--bg) fixed; min-height: 100vh; }
+header h1 { font-weight: 800; letter-spacing: -0.02em; }
+.card { border: none; border-radius: 20px; padding: 16px; box-shadow: var(--shadow); }
+.big { font-weight: 800; letter-spacing: -0.02em; }
+button { background: var(--chip); border: none; border-radius: 14px; }
+button.primary { background: var(--acc); color: var(--on-acc); border-radius: 999px; box-shadow: 0 6px 16px rgba(255,143,163,0.25); }
+button.ghost { background: none; box-shadow: inset 0 0 0 1px var(--line); }
+.chips button { border-radius: 999px; }
+.chips button.on { background: var(--acc); color: var(--on-acc); }
+.item, table.t td { border-top-color: rgba(255,255,255,0.06); }
+textarea, textarea.mono, input[type=number], input[type=text] { background: var(--field); border-color: var(--line); border-radius: 12px; }
+#modal { background: rgba(4,8,16,.6); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+#modal > div { border-radius: 24px 24px 0 0; box-shadow: 0 -10px 40px rgba(0,0,0,.4); }
+.card h2 { color: var(--acc); font-size: 12px; letter-spacing: .08em; font-weight: 700; }
+.bar { background: var(--field); height: 10px; border-radius: 5px; }
+.bar i { background: linear-gradient(90deg, var(--acc), #FFC2CC); border-radius: 5px; }
+#meas { background: radial-gradient(120% 50% at 10% -5%, rgba(255,143,163,0.14), transparent 60%), radial-gradient(90% 40% at 100% 0%, rgba(110,140,255,0.12), transparent 60%), var(--bg); }
+.pad { background: var(--chip); border: none; border-radius: 24px; }
+.pad.go { background: var(--acc); color: var(--on-acc); } .pad.err { background: rgba(240,138,122,0.22); }
+#rs-ball { background: radial-gradient(circle, var(--acc), #5A2030); box-shadow: 0 0 50px rgba(255,143,163,0.35); }
+.grid button { border-radius: 16px; padding: 12px; }
 </style>
 </head>
 <body>
@@ -1029,7 +1060,7 @@ VIEWS.settings = () => {
     '<div class="card"><h2>Allgemein</h2><label class="c"><input type="checkbox" id="s-snd"' + (s.sound ? ' checked' : '') + '> Töne</label>' +
     '<button class="block" id="s-check">Gerätecheck (Sensoren prüfen)</button></div>' +
     '<div class="card"><h2>Daten</h2><div class="row"><button class="grow" id="s-exp">Backup</button><button class="grow" id="s-imp">Einspielen</button></div></div>' +
-    '<div class="muted small">Körper-Labor v1.7 · kein Medizinprodukt</div>';
+    '<div class="muted small">Körper-Labor v1.8 · kein Medizinprodukt</div>';
   view.querySelectorAll('[data-c]').forEach(c => c.onchange = () => {
     s.check = CHECK_ORDER.filter(id => view.querySelector('[data-c="' + id + '"]').checked); store(K.set, s);
   });

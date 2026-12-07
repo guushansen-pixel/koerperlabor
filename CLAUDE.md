@@ -124,4 +124,6 @@ v1.6 (code 7, 2026-12-05): Fix in `rsaSwing` (ganze Atemzüge zählen statt `n <
 
 v1.7 (code 8, 2026-12-05): Puls per Gesicht (`TESTS.gesicht`, `FaceCam`, `faceRois`, `skinMean`, `posPulse`, `spectralHR`, `analyzeFace`; `FACE_SEC`/`FACE_SKIP` sind `let` zum Abkürzen; Güte = (snr+4)/8 dB, Schwellen `FACE_SNR0/1` nach dem Gerätetest nachjustieren). Native `faceDetect` → `window.klFace` (Kopie aus sehkraft-trainer). METRIC ohne json = kein Exportfeld, keine Skill-Änderung. Analyse braucht nur 8 s und 60 Bilder (Frontkamera bei wenig Licht ~15 fps). Selbsttest 62/62; im Browser mit nachgebauter Kamera (Canvas-Stream, 72/min) durchgespielt. **Am Gerät offen:** echte Haut/Licht, ob die Güte-Schwelle passt, Vergleich mit Finger-Puls.
 
+v1.8 (code 9, 2026-12-07): **Design 2026**, Akzent Rosé `--acc: #FF8FA3`, `--on-acc`; gemeinsame Grundlage aus Breathe Well 2.9: CSS-Block „Design 2026“ am Ende von <style>, überschreibt nur Tokens und Bausteine (Nachtblau mit Lichtschein, Karten ohne Rahmen mit Schatten, Pillen-Knöpfe, Modal mit Blur). Im Browser geprüft. Mess-Ansicht, Reaktions-Fläche und Atem-Ball angepasst.
+
 Geraetetest 1.7 (2026-12-05): Puls per Gesicht laeuft am Pixel („sollte passen“).
