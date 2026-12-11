@@ -162,7 +162,11 @@ const METRICS = [
   { k: 'tritt', f: 'spm', label: 'Trittfrequenz', unit: '/min', d: 0 },
   { k: 'resonanz', f: 'rate', label: 'Resonanz-Atmung', unit: '/min', d: 1 },
   // Puls aus dem Gesicht (1.7): ohne json, das Health-OS-Format bleibt unveraendert.
-  { k: 'gesicht', f: 'hr', label: 'Puls (Gesicht)', unit: '/min', d: 0 }];
+  { k: 'gesicht', f: 'hr', label: 'Puls (Gesicht)', unit: '/min', d: 0 },
+  // Hoertest (1.9): relative Pegel (dB unter Vollaussteuerung), niedriger = besser; ohne json.
+  { k: 'hoer', f: 'mid', label: 'Hörschwelle 1–4 kHz', unit: 'dB', d: 0 },
+  { k: 'hoer', f: 'hoch', label: 'Hörschwelle 8–14 kHz', unit: 'dB', d: 0 },
+  { k: 'hoer', f: 'grenze', label: 'Höchster gehörter Ton', unit: 'kHz', d: 0 }];
 const MIN_QUALITY = 0.6, GOOD_QUALITY = 0.8;
 // Signal-Ampel: gruen ab 80 %, gelb ab 60 % (HRV gewertet), sonst rot (HRV verworfen).
 function qualityLight(q) { return q >= GOOD_QUALITY ? { c: 'good', t: 'gut' } : q >= MIN_QUALITY ? { c: 'warn', t: 'brauchbar' } : { c: 'bad', t: 'unruhig' }; }
@@ -650,6 +654,46 @@ function recordMotion(sec, hint, ok, fail) {
   count(3);
 }
 
+// ---------------------------------------------------------------- Hoertest (1.9)
+// Toene je Ohr, von leise in 5-dB-Schritten lauter, bis man tippt (aufsteigende Methode wie beim
+// Audiometer), danach ein zweiter Anstieg ab 15 dB darunter. Pegel relativ zur Vollaussteuerung
+// (dBFS), nicht kalibriert: nur mit sich selbst vergleichbar, bei gleicher Lautstaerke und gleichen Kopfhoerern.
+const HOER_F = [1000, 2000, 4000, 8000, 12000, 14000], HOER_START = -70, HOER_CAP = -10, HOER_STEP = 5;
+let HOER_MS = 1200;   // Dauer je Stufe; im Browser abkuerzbar
+/** Zusammenfassung (rein): f = {R: {Hz: dB|null}, L: {...}}; null = bis zur Obergrenze nicht gehoert (zaehlt als Obergrenze + 5). */
+function hoerSummary(f) {
+  const v = (e, hz) => f[e] && f[e][hz] != null ? f[e][hz] : HOER_CAP + 5;
+  const avg = hzs => Math.round(mean([].concat.apply([], ['R', 'L'].map(e => hzs.map(hz => v(e, hz))))));
+  const heard = e => HOER_F.filter(hz => f[e] && f[e][hz] != null);
+  const top = Math.max.apply(null, [0].concat(heard('R'), heard('L')));
+  const side = Math.round(mean([1000, 2000, 4000].map(hz => v('R', hz))) - mean([1000, 2000, 4000].map(hz => v('L', hz))));
+  return { mid: avg([1000, 2000, 4000]), hoch: avg([8000, 12000, 14000]), grenze: top / 1000, seite: side };
+}
+/** Schwelle aus zwei Anstiegen (rein): stimmen sie auf 10 dB, der leisere; sonst der zweite. */
+function hoerPick(a, b) { if (a == null) return b; if (b == null) return a; return Math.abs(a - b) <= 10 ? Math.min(a, b) : b; }
+function hoerChart(r) {
+  const W = 300, H = 150, P = 30, X = i => P + i * (W - P - 10) / (HOER_F.length - 1), Y = db => 10 + (db - HOER_START) * (H - 32) / (HOER_CAP + 5 - HOER_START);
+  let g = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block;margin:6px 0">';
+  [-70, -50, -30, -10].forEach(d => { g += '<line x1="' + P + '" x2="' + (W - 6) + '" y1="' + Y(d) + '" y2="' + Y(d) + '" stroke="currentColor" stroke-opacity=".12"/><text x="0" y="' + (Y(d) + 4) + '" font-size="10" fill="currentColor" fill-opacity=".55">' + d + '</text>'; });
+  HOER_F.forEach((hz, i) => { g += '<text x="' + X(i) + '" y="' + (H - 4) + '" font-size="10" text-anchor="middle" fill="currentColor" fill-opacity=".55">' + (hz / 1000) + 'k</text>'; });
+  [['R', '#ff8fa3', 'o'], ['L', '#7fb7ff', 'x']].forEach(([e, c]) => {
+    const pts = HOER_F.map((hz, i) => [X(i), Y(r[e] && r[e][hz] != null ? r[e][hz] : HOER_CAP + 5)]);
+    g += '<polyline fill="none" stroke="' + c + '" stroke-width="2" points="' + pts.map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' ') + '"/>' + pts.map(q => '<circle cx="' + q[0].toFixed(1) + '" cy="' + q[1].toFixed(1) + '" r="3" fill="' + c + '"/>').join('');
+  });
+  return g + '</svg><div class="muted small center"><span style="color:#ff8fa3">● rechts</span> · <span style="color:#7fb7ff">● links</span> · weiter oben = leiser gehört = besser</div>';
+}
+// Ton nur auf einem Ohr: drei kurze Pulse in ~0,8 s, Pegel in dBFS.
+function hoerTone(ear, hz, db) {
+  if (window.KL_FAKE_HEAR) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume();
+    const o = actx.createOscillator(), g = actx.createGain(), m = actx.createChannelMerger(2), t = actx.currentTime, a = Math.pow(10, db / 20);
+    o.frequency.value = hz; g.gain.setValueAtTime(0, t);
+    for (let k = 0; k < 3; k++) { const s0 = t + k * 0.27; g.gain.linearRampToValueAtTime(0, s0); g.gain.linearRampToValueAtTime(a, s0 + 0.02); g.gain.setValueAtTime(a, s0 + 0.18); g.gain.linearRampToValueAtTime(0, s0 + 0.2); }
+    o.connect(g); g.connect(m, 0, ear === 'L' ? 0 : 1); m.connect(actx.destination); o.start(t); o.stop(t + 0.85);
+  } catch (e) {}
+}
+
 const PULS_SEC = 60, PULS_SKIP = 4;
 let FACE_SEC = 30, FACE_SKIP = 3;   // let: im Browser abkuerzbar
 let WACH_SEC = 180;       // veraenderbar, damit sich der Test im Browser abkuerzen laesst
@@ -911,7 +955,42 @@ const TESTS = {
 let TEMPO_SEC = 90, RES_SEC = 75;
 const RES_RATES = [6.5, 6, 5.5, 5, 4.5], RES_SKIP = 10;
 function durTxt(sec) { return sec >= 120 ? Math.round(sec / 60) + ' min' : sec + ' s'; }
-const TEST_ORDER = ['puls', 'gesicht', 'reaktion', 'wach', 'tapping', 'merken', 'zittern', 'sprung', 'balance', 'atem', 'tempo', 'tritt', 'resonanz'];
+TESTS.hoer = { name: 'Hörtest', dur: 180, solo: true,
+  intro: '<p>Kopfhörer aufsetzen (richtig herum: L links, R rechts), in einen ruhigen Raum setzen. <b>Medienlautstärke jedes Mal gleich</b> einstellen, z. B. auf die Hälfte, und immer dieselben Kopfhörer nehmen – sonst sind die Werte nicht vergleichbar.</p>' +
+    '<p>Pro Ohr kommen sechs Tonhöhen von 1 bis 14 kHz, jeweils erst sehr leise und dann lauter. Tippe auf <b>Höre ich</b>, sobald du die Piep-Töne wahrnimmst – auch wenn sie noch ganz leise sind. Dauert etwa 3 Minuten.</p>' +
+    '<p class="muted small">Die Werte sind relativ (dB unter der vollen Lautstärke), kein Audiogramm in dB HL. Verglichen wird nur mit dir selbst. Laut wird es nie: höchstens −10 dB.</p>',
+  note: r => hoerChart(r) + '<div class="muted small center" style="margin-top:6px">' + (Math.abs(r.seite) >= 10 ? 'Das ' + (r.seite > 0 ? 'rechte' : 'linke') + ' Ohr hört im Hauptbereich ' + Math.abs(r.seite) + ' dB schlechter. Bei Wiederholung im Blick behalten; Kopfhörer-Sitz prüfen.' : 'Beide Ohren etwa gleich.') +
+    (r.fehl ? ' · ' + r.fehl + '× zu früh getippt' : '') + '</div>',
+  start(ok, fail) {
+    body('<div class="center"><div class="muted" id="h-ear">Gleich geht es los</div><div class="big" id="h-hz">–</div></div><button class="primary block" id="h-tap" style="padding:40px 0;font-size:1.3em">Höre ich</button><div class="bar"><i id="h-bar"></i></div>');
+    const plan = []; ['R', 'L'].forEach(e => HOER_F.forEach(hz => plan.push([e, hz])));
+    const res = { R: {}, L: {} }; let i = 0, pass = 0, first = null, lvl = HOER_START, phase = 'wait', fehl = 0;
+    const fake = window.KL_FAKE_HEAR;
+    const next = () => {
+      if (i >= plan.length) { const sm = hoerSummary(res); ok(Object.assign({ R: res.R, L: res.L, fehl: fehl }, sm)); return; }
+      const [e, hz] = plan[i]; $('h-ear').textContent = (e === 'R' ? 'Rechtes' : 'Linkes') + ' Ohr' + (pass ? ' · zur Kontrolle' : ''); $('h-hz').textContent = (hz / 1000) + ' kHz';
+      $('h-bar').style.width = (i / plan.length * 100) + '%';
+      phase = 'wait'; later(800 + Math.random() * 1400 * HOER_MS / 1200, () => { phase = 'tone'; step(); });
+    };
+    const step = () => {
+      const [e, hz] = plan[i];
+      if (lvl > HOER_CAP) { heard(null); return; }
+      hoerTone(e, hz, lvl);
+      if (fake && lvl >= fake(e, hz)) { later(150, () => $('h-tap').click()); return; }
+      later(HOER_MS, () => { if (phase === 'tone') { lvl += HOER_STEP; step(); } });
+    };
+    const heard = v => {
+      const [e, hz] = plan[i];
+      if (pass === 0 && v != null) { first = v; pass = 1; lvl = Math.max(HOER_START, v - 15); next(); return; }
+      res[e][hz] = pass ? hoerPick(first, v) : null; i++; pass = 0; first = null; lvl = HOER_START; next();
+    };
+    $('h-tap').onclick = () => {
+      if (phase === 'tone') { phase = 'done'; buzz(30); heard(lvl); }
+      else if (phase === 'wait') { fehl++; $('h-ear').textContent = 'Zu früh – warte auf den Ton'; }
+    };
+    next();
+  } };
+const TEST_ORDER = ['puls', 'gesicht', 'reaktion', 'wach', 'tapping', 'merken', 'zittern', 'sprung', 'balance', 'atem', 'tempo', 'tritt', 'resonanz', 'hoer'];
 const CHECK_ORDER = TEST_ORDER.filter(id => !TESTS[id].solo);
 function drawTrace(cv, v) {
   const k = window.devicePixelRatio || 1, W = cv.clientWidth || 300, H = cv.clientHeight || 90, c = cv.getContext('2d');
@@ -1033,7 +1112,7 @@ VIEWS.home = () => {
     '<button class="block primary" id="h-check">' + (d ? 'Noch einmal messen' : 'Morgen-Check starten') + '</button></div>';
   h += '<div class="card"><h2>Heute' + (d && d.zeit ? ' · ' + d.zeit : '') + '</h2>' + dayHtml(d || { datum: today() }) + (d ? copyCard(d) : '') + '</div>';
   h += '<div class="card"><h2>Einzeltests</h2><div class="grid">' + CHECK_ORDER.map(id => '<button data-t="' + id + '">' + TESTS[id].name + '<span>' + durTxt(TESTS[id].dur) + '</span></button>').join('') + '</div></div>';
-  h += '<div class="card"><h2>Training und Atmung</h2><div class="grid">' + TEST_ORDER.filter(id => TESTS[id].solo).map(id => '<button data-t="' + id + '">' + TESTS[id].name + '<span>' + durTxt(TESTS[id].dur) + '</span></button>').join('') + '</div><div class="muted small" style="margin-top:8px">Diese drei gehören nicht zum Morgen-Check und gehen nicht in den Health-OS-Export.</div></div>';
+  h += '<div class="card"><h2>Training und Atmung</h2><div class="grid">' + TEST_ORDER.filter(id => TESTS[id].solo).map(id => '<button data-t="' + id + '">' + TESTS[id].name + '<span>' + durTxt(TESTS[id].dur) + '</span></button>').join('') + '</div><div class="muted small" style="margin-top:8px">Diese gehören nicht zum Morgen-Check und gehen nicht in den Health-OS-Export.</div></div>';
   h += '<div class="row"><button class="grow" id="h-hist">Verlauf</button><button class="grow" id="h-info">Info</button><button class="grow" id="h-set">Mehr</button></div>';
   view.innerHTML = h;
   $('h-check').onclick = () => startRun(CHECK_ORDER.filter(id => s.check.indexOf(id) >= 0));
@@ -1103,6 +1182,7 @@ VIEWS.info = () => {
     '<li><b>Atmung:</b> Das Handy auf dem Bauch zählt die Atemzüge.</li></ul></div>' +
     '<div class="card"><h2>Training und Atmung</h2><ul class="small">' +
     '<li><b>Tempo-Wächter:</b> Das Handy sitzt am Arm oder Bein und misst über die Neigung, wie lange Heben und Ablassen dauern. Ein Ton sagt nach jeder Wiederholung, ob das Ablassen langsam genug war.</li>' +
+    '<li><b>Hörtest:</b> Pro Ohr sechs Tonhöhen von 1 bis 14 kHz, jeweils von sehr leise aufwärts. Gespeichert wird, ab welcher Lautstärke du sie hörst. Mit dem Alter lassen meist zuerst die hohen Töne nach; der Verlauf zeigt, ob sich etwas ändert.</li>' +
     '<li><b>Trittfrequenz:</b> Schritte pro Minute beim Laufen oder Gehen, aus dem Takt der Erschütterungen.</li>' +
     '<li><b>Resonanz-Atmung:</b> Bei langsamem Atmen schwingt der Puls mit: schneller beim Einatmen, langsamer beim Ausatmen. Bei einem bestimmten Tempo, meist zwischen 4,5 und 6,5 Atemzügen pro Minute, ist das am stärksten. Die Suche probiert fünf Tempi durch. Das gefundene Tempo kannst du im Klangraum als Ziel des Atem-Dirigenten nehmen.</li></ul></div>' +
     '<div class="card"><h2>Ehrliche Einordnung</h2><ul class="small">' +
@@ -1112,6 +1192,7 @@ VIEWS.info = () => {
     '<li>Zittern und Balance sind Werte ohne Normbereich. Nur dein eigener Verlauf zählt.</li>' +
     '<li>Die Resonanz-Suche hängt an der Pulsmessung per Kamera. Stufen mit unruhigem Signal werden nicht gewertet, und kleine Unterschiede zwischen zwei Stufen bedeuten nichts.</li>' +
     '<li>Der Tempo-Wächter misst Neigung, keine Strecke. Er passt für Übungen, bei denen Arm oder Bein kippen.</li>' +
+    '<li>Der Hörtest ist nicht kalibriert: Lautstärke-Einstellung und Kopfhörer bestimmen die Werte mit. Nur mit gleicher Einstellung vergleichen. Plötzlicher Hörverlust, Ohrgeräusche oder ein deutlicher Seitenunterschied gehören zum HNO-Arzt.</li>' +
     '<li>Kein Medizinprodukt. Auffälliger Puls, Herzstolpern, Schwindel oder neues starkes Zittern gehören zum Arzt, nicht in diese App.</li></ul></div>';
 };
 function render(name) {
@@ -1268,6 +1349,10 @@ function klTests() {
   const fr = faceRois({ x: 48, y: 50, e: 20 }, 96, 128);
   t('Gesicht: Stirn über, Wangen unter den Augen', fr.length === 3 && fr[0][1] + fr[0][3] < 50 && fr[1][1] > 50 && fr[2][0] > 48 && fr[1][0] + fr[1][2] < 48);
   t('Gesicht: Puls per Gesicht geht nicht in den Export', !/Gesicht/.test(labText({ datum: '2026-12-05', gesicht: { hr: 64, quality: 0.8 }, reaktion: { ms: 280 } })));
+  const hsum = hoerSummary({ R: { 1000: -60, 2000: -60, 4000: -60, 8000: -50, 12000: -40, 14000: null }, L: { 1000: -40, 2000: -40, 4000: -40, 8000: -50, 12000: null, 14000: null } });
+  t('Hörtest: Mittel, Hochton, Grenze, Seite', hsum.mid === -50 && hsum.hoch === -26 && hsum.grenze === 12 && hsum.seite === -20, JSON.stringify(hsum));
+  t('Hörtest: zwei Anstiege', hoerPick(-50, -45) === -50 && hoerPick(-50, -30) === -30 && hoerPick(null, -40) === -40);
+  t('Hörtest: nicht im Export', !/Hör/.test(labText({ datum: '2026-12-11', hoer: Object.assign({ R: {}, L: {} }, hsum), reaktion: { ms: 280 } })));
   t('Solo-Tests stehen nicht im Morgen-Check', CHECK_ORDER.length === 10 && CHECK_ORDER.indexOf('tempo') < 0 && TEST_ORDER.every(id => TESTS[id] && TESTS[id].intro) && METRICS.every(m => TESTS[m.k]));
 
   // Werte, Schnitt, Export

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9 (code 10) – 2026-12-11
+
+- **Hörtest** (unter „Training und Atmung“, etwa 3 min, Kopfhörer): pro Ohr 1, 2, 4, 8, 12 und 14 kHz, jeweils als Piep-Pulse von −70 dBFS in 5-dB-Schritten lauter bis zum Tippen, dann ein Kontroll-Anstieg ab 15 dB darunter (`hoerPick`). Höchstens −10 dBFS. Ergebnis: Hörschwelle 1–4 kHz, Hörschwelle 8–14 kHz, höchster gehörter Ton, Kurve je Ohr, Hinweis bei Seitenunterschied ab 10 dB, zu frühe Tipper gezählt. Werte relativ und unkalibriert (gleiche Lautstärke und Kopfhörer nötig), **nicht im Health-OS-Export**. Browser-Attrappe `window.KL_FAKE_HEAR = (ohr, hz) => dB`, `HOER_MS` abkürzbar. Selbsttest 65/65.
+
 ## 1.7 (code 8) – 2026-12-05
 
 - **Puls per Gesicht** (Einzeltest, 40 s): Die Frontkamera misst den Puls aus feinen Farbschwankungen der Haut an Stirn und Wangen (rPPG, POS-Verfahren nach Wang et al. 2017, Puls aus dem Spektrum, Güte aus dem Signal-Rausch-Abstand). Bild mit Oval und Messflächen; das Gesicht findet die eingebaute Android-Gesichtserkennung (wie in Sehkraft). Nur Puls, keine HRV. Zum Vergleich steht die Finger-Messung vom selben Tag dabei. Nicht im Morgen-Check (lässt sich dort zuschalten) und **nicht im Health-OS-Export**.

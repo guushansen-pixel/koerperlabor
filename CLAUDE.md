@@ -127,3 +127,5 @@ v1.7 (code 8, 2026-12-05): Puls per Gesicht (`TESTS.gesicht`, `FaceCam`, `faceRo
 v1.8 (code 9, 2026-12-07): **Design 2026**, Akzent Rosé `--acc: #FF8FA3`, `--on-acc`; gemeinsame Grundlage aus Breathe Well 2.9: CSS-Block „Design 2026“ am Ende von <style>, überschreibt nur Tokens und Bausteine (Nachtblau mit Lichtschein, Karten ohne Rahmen mit Schatten, Pillen-Knöpfe, Modal mit Blur). Im Browser geprüft. Mess-Ansicht, Reaktions-Fläche und Atem-Ball angepasst.
 
 Geraetetest 1.7 (2026-12-05): Puls per Gesicht laeuft am Pixel („sollte passen“).
+
+v1.9 (code 10, 2026-12-11): **Hörtest** als Solo-Test `hoer` (Details im CHANGELOG). Metriken `hoer.mid`, `hoer.hoch`, `hoer.grenze` ohne json. Selbsttest 65/65, im Browser mit Attrappe; am Gerät offen (Kopfhörer, Stereo-Trennung, sehr leise Pegel).
