@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10 (code 11) – 2026-12-12
+
+- **Hörtest bis 16 kHz:** siebte Tonhöhe 16 kHz (trennt die 30er von den 40ern deutlich besser als 14 kHz). „Hörschwelle 8–14 kHz“ rechnet weiter nur bis 14 kHz, damit der Verlauf vergleichbar bleibt.
+- **Höchster gehörter Ton im Export** (`lab_hoer_khz`, Textzeile „Höchster gehörter Ton: x kHz“) – für das Körper-Alter in HealthLog 2.6. Die beiden Hörschwellen bleiben draußen (unkalibriert).
+- Selbsttest 67/67.
+
 ## 1.9 (code 10) – 2026-12-11
 
 - **Hörtest** (unter „Training und Atmung“, etwa 3 min, Kopfhörer): pro Ohr 1, 2, 4, 8, 12 und 14 kHz, jeweils als Piep-Pulse von −70 dBFS in 5-dB-Schritten lauter bis zum Tippen, dann ein Kontroll-Anstieg ab 15 dB darunter (`hoerPick`). Höchstens −10 dBFS. Ergebnis: Hörschwelle 1–4 kHz, Hörschwelle 8–14 kHz, höchster gehörter Ton, Kurve je Ohr, Hinweis bei Seitenunterschied ab 10 dB, zu frühe Tipper gezählt. Werte relativ und unkalibriert (gleiche Lautstärke und Kopfhörer nötig), **nicht im Health-OS-Export**. Browser-Attrappe `window.KL_FAKE_HEAR = (ohr, hz) => dB`, `HOER_MS` abkürzbar. Selbsttest 65/65.

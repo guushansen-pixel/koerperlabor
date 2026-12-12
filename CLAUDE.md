@@ -129,3 +129,4 @@ v1.8 (code 9, 2026-12-07): **Design 2026**, Akzent Rosé `--acc: #FF8FA3`, `--on
 Geraetetest 1.7 (2026-12-05): Puls per Gesicht laeuft am Pixel („sollte passen“).
 
 v1.9 (code 10, 2026-12-11): **Hörtest** als Solo-Test `hoer` (Details im CHANGELOG). Metriken `hoer.mid`, `hoer.hoch`, `hoer.grenze` ohne json. Selbsttest 65/65, im Browser mit Attrappe; am Gerät offen (Kopfhörer, Stereo-Trennung, sehr leise Pegel).
+v1.10 (code 11, 2026-12-12): Hörtest bis 16 kHz; `hoer.grenze` geht als `lab_hoer_khz` in den Export (Körper-Alter in HealthLog 2.6). Selbsttest 67/67.

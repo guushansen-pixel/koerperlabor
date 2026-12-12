@@ -164,9 +164,10 @@ const METRICS = [
   // Puls aus dem Gesicht (1.7): ohne json, das Health-OS-Format bleibt unveraendert.
   { k: 'gesicht', f: 'hr', label: 'Puls (Gesicht)', unit: '/min', d: 0 },
   // Hoertest (1.9): relative Pegel (dB unter Vollaussteuerung), niedriger = besser; ohne json.
+  // Seit 1.10 geht nur der hoechste gehoerte Ton in den Export (fuers Koerper-Alter in HealthLog).
   { k: 'hoer', f: 'mid', label: 'Hörschwelle 1–4 kHz', unit: 'dB', d: 0 },
   { k: 'hoer', f: 'hoch', label: 'Hörschwelle 8–14 kHz', unit: 'dB', d: 0 },
-  { k: 'hoer', f: 'grenze', label: 'Höchster gehörter Ton', unit: 'kHz', d: 0 }];
+  { k: 'hoer', f: 'grenze', label: 'Höchster gehörter Ton', unit: 'kHz', d: 0, json: 'lab_hoer_khz' }];
 const MIN_QUALITY = 0.6, GOOD_QUALITY = 0.8;
 // Signal-Ampel: gruen ab 80 %, gelb ab 60 % (HRV gewertet), sonst rot (HRV verworfen).
 function qualityLight(q) { return q >= GOOD_QUALITY ? { c: 'good', t: 'gut' } : q >= MIN_QUALITY ? { c: 'warn', t: 'brauchbar' } : { c: 'bad', t: 'unruhig' }; }
@@ -658,7 +659,7 @@ function recordMotion(sec, hint, ok, fail) {
 // Toene je Ohr, von leise in 5-dB-Schritten lauter, bis man tippt (aufsteigende Methode wie beim
 // Audiometer), danach ein zweiter Anstieg ab 15 dB darunter. Pegel relativ zur Vollaussteuerung
 // (dBFS), nicht kalibriert: nur mit sich selbst vergleichbar, bei gleicher Lautstaerke und gleichen Kopfhoerern.
-const HOER_F = [1000, 2000, 4000, 8000, 12000, 14000], HOER_START = -70, HOER_CAP = -10, HOER_STEP = 5;
+const HOER_F = [1000, 2000, 4000, 8000, 12000, 14000, 16000], HOER_START = -70, HOER_CAP = -10, HOER_STEP = 5;
 let HOER_MS = 1200;   // Dauer je Stufe; im Browser abkuerzbar
 /** Zusammenfassung (rein): f = {R: {Hz: dB|null}, L: {...}}; null = bis zur Obergrenze nicht gehoert (zaehlt als Obergrenze + 5). */
 function hoerSummary(f) {
@@ -957,7 +958,7 @@ const RES_RATES = [6.5, 6, 5.5, 5, 4.5], RES_SKIP = 10;
 function durTxt(sec) { return sec >= 120 ? Math.round(sec / 60) + ' min' : sec + ' s'; }
 TESTS.hoer = { name: 'Hörtest', dur: 180, solo: true,
   intro: '<p>Kopfhörer aufsetzen (richtig herum: L links, R rechts), in einen ruhigen Raum setzen. <b>Medienlautstärke jedes Mal gleich</b> einstellen, z. B. auf die Hälfte, und immer dieselben Kopfhörer nehmen – sonst sind die Werte nicht vergleichbar.</p>' +
-    '<p>Pro Ohr kommen sechs Tonhöhen von 1 bis 14 kHz, jeweils erst sehr leise und dann lauter. Tippe auf <b>Höre ich</b>, sobald du die Piep-Töne wahrnimmst – auch wenn sie noch ganz leise sind. Dauert etwa 3 Minuten.</p>' +
+    '<p>Pro Ohr kommen sieben Tonhöhen von 1 bis 16 kHz, jeweils erst sehr leise und dann lauter. Tippe auf <b>Höre ich</b>, sobald du die Piep-Töne wahrnimmst – auch wenn sie noch ganz leise sind. Dauert etwa 3–4 Minuten. 16 kHz geben manche Kopfhörer kaum wieder – dann zählt der Ton als nicht gehört.</p>' +
     '<p class="muted small">Die Werte sind relativ (dB unter der vollen Lautstärke), kein Audiogramm in dB HL. Verglichen wird nur mit dir selbst. Laut wird es nie: höchstens −10 dB.</p>',
   note: r => hoerChart(r) + '<div class="muted small center" style="margin-top:6px">' + (Math.abs(r.seite) >= 10 ? 'Das ' + (r.seite > 0 ? 'rechte' : 'linke') + ' Ohr hört im Hauptbereich ' + Math.abs(r.seite) + ' dB schlechter. Bei Wiederholung im Blick behalten; Kopfhörer-Sitz prüfen.' : 'Beide Ohren etwa gleich.') +
     (r.fehl ? ' · ' + r.fehl + '× zu früh getippt' : '') + '</div>',
@@ -1112,7 +1113,7 @@ VIEWS.home = () => {
     '<button class="block primary" id="h-check">' + (d ? 'Noch einmal messen' : 'Morgen-Check starten') + '</button></div>';
   h += '<div class="card"><h2>Heute' + (d && d.zeit ? ' · ' + d.zeit : '') + '</h2>' + dayHtml(d || { datum: today() }) + (d ? copyCard(d) : '') + '</div>';
   h += '<div class="card"><h2>Einzeltests</h2><div class="grid">' + CHECK_ORDER.map(id => '<button data-t="' + id + '">' + TESTS[id].name + '<span>' + durTxt(TESTS[id].dur) + '</span></button>').join('') + '</div></div>';
-  h += '<div class="card"><h2>Training und Atmung</h2><div class="grid">' + TEST_ORDER.filter(id => TESTS[id].solo).map(id => '<button data-t="' + id + '">' + TESTS[id].name + '<span>' + durTxt(TESTS[id].dur) + '</span></button>').join('') + '</div><div class="muted small" style="margin-top:8px">Diese gehören nicht zum Morgen-Check und gehen nicht in den Health-OS-Export.</div></div>';
+  h += '<div class="card"><h2>Training und Atmung</h2><div class="grid">' + TEST_ORDER.filter(id => TESTS[id].solo).map(id => '<button data-t="' + id + '">' + TESTS[id].name + '<span>' + durTxt(TESTS[id].dur) + '</span></button>').join('') + '</div><div class="muted small" style="margin-top:8px">Diese gehören nicht zum Morgen-Check und gehen nicht in den Health-OS-Export – außer dem höchsten gehörten Ton beim Hörtest (für das Körper-Alter in HealthLog).</div></div>';
   h += '<div class="row"><button class="grow" id="h-hist">Verlauf</button><button class="grow" id="h-info">Info</button><button class="grow" id="h-set">Mehr</button></div>';
   view.innerHTML = h;
   $('h-check').onclick = () => startRun(CHECK_ORDER.filter(id => s.check.indexOf(id) >= 0));
@@ -1182,7 +1183,7 @@ VIEWS.info = () => {
     '<li><b>Atmung:</b> Das Handy auf dem Bauch zählt die Atemzüge.</li></ul></div>' +
     '<div class="card"><h2>Training und Atmung</h2><ul class="small">' +
     '<li><b>Tempo-Wächter:</b> Das Handy sitzt am Arm oder Bein und misst über die Neigung, wie lange Heben und Ablassen dauern. Ein Ton sagt nach jeder Wiederholung, ob das Ablassen langsam genug war.</li>' +
-    '<li><b>Hörtest:</b> Pro Ohr sechs Tonhöhen von 1 bis 14 kHz, jeweils von sehr leise aufwärts. Gespeichert wird, ab welcher Lautstärke du sie hörst. Mit dem Alter lassen meist zuerst die hohen Töne nach; der Verlauf zeigt, ob sich etwas ändert.</li>' +
+    '<li><b>Hörtest:</b> Pro Ohr sieben Tonhöhen von 1 bis 16 kHz, jeweils von sehr leise aufwärts. Gespeichert wird, ab welcher Lautstärke du sie hörst. Mit dem Alter lassen meist zuerst die hohen Töne nach; der Verlauf zeigt, ob sich etwas ändert.</li>' +
     '<li><b>Trittfrequenz:</b> Schritte pro Minute beim Laufen oder Gehen, aus dem Takt der Erschütterungen.</li>' +
     '<li><b>Resonanz-Atmung:</b> Bei langsamem Atmen schwingt der Puls mit: schneller beim Einatmen, langsamer beim Ausatmen. Bei einem bestimmten Tempo, meist zwischen 4,5 und 6,5 Atemzügen pro Minute, ist das am stärksten. Die Suche probiert fünf Tempi durch. Das gefundene Tempo kannst du im Klangraum als Ziel des Atem-Dirigenten nehmen.</li></ul></div>' +
     '<div class="card"><h2>Ehrliche Einordnung</h2><ul class="small">' +
@@ -1352,7 +1353,10 @@ function klTests() {
   const hsum = hoerSummary({ R: { 1000: -60, 2000: -60, 4000: -60, 8000: -50, 12000: -40, 14000: null }, L: { 1000: -40, 2000: -40, 4000: -40, 8000: -50, 12000: null, 14000: null } });
   t('Hörtest: Mittel, Hochton, Grenze, Seite', hsum.mid === -50 && hsum.hoch === -26 && hsum.grenze === 12 && hsum.seite === -20, JSON.stringify(hsum));
   t('Hörtest: zwei Anstiege', hoerPick(-50, -45) === -50 && hoerPick(-50, -30) === -30 && hoerPick(null, -40) === -40);
-  t('Hörtest: nicht im Export', !/Hör/.test(labText({ datum: '2026-12-11', hoer: Object.assign({ R: {}, L: {} }, hsum), reaktion: { ms: 280 } })));
+  const hx = labText({ datum: '2026-12-11', hoer: Object.assign({ R: {}, L: {} }, hsum), reaktion: { ms: 280 } });
+  t('Hörtest: nur der höchste Ton im Export', hx.includes('Höchster gehörter Ton: 12 kHz') && hx.includes('"lab_hoer_khz":12') && !/Hörschwelle/.test(hx), hx);
+  t('Hörtest: 16 kHz zählt als Grenze', hoerSummary({ R: { 16000: -20 }, L: {} }).grenze === 16 && HOER_F.length === 7);
+  t('Hörtest allein ist exportierbar', METRICS.some(m => m.json && val({ hoer: { grenze: 14 } }, m) === 14));
   t('Solo-Tests stehen nicht im Morgen-Check', CHECK_ORDER.length === 10 && CHECK_ORDER.indexOf('tempo') < 0 && TEST_ORDER.every(id => TESTS[id] && TESTS[id].intro) && METRICS.every(m => TESTS[m.k]));
 
   // Werte, Schnitt, Export
