@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.11 (code 12) – 2026-12-13
+
+- **Morgenwert geschützt:** Die erste Messung eines Tests am Tag bleibt der Tageswert (Export, eigener Schnitt, Verlauf, `lab_zeit`). Spätere Messungen desselben Tests überschreiben ihn nicht mehr, sondern stehen unter „Heute“ als „Spätere Messungen“ und lassen sich dort per „Als Tageswert“ tauschen (`keepResult`, `useLater`, Feld `spaeter` im Tag). Das Ergebnis sagt dazu, wenn heute schon gemessen wurde.
+- **Oura-Vergleich:** Über HealthLog (`HealthOS.history`, ab HealthLog 1.7) kommen Oura-Nachtwerte dazu: niedrigster Puls, HRV-Schnitt und Atemfrequenz im Schlaf. Der Verlauf zeigt sie gestrichelt neben Puls, RMSSD und Atmung, mit mittlerem Abstand und ab 7 Tagen dem Gleichlauf (Korrelation). Unter „Heute“ steht der Oura-Wert der Nacht. Gerätecheck zeigt, ob die Verbindung steht. Browser-Attrappe `window.KL_FAKE_OURA`.
+- **Messqualität:** Jede Messung mit Kamera oder Bewegungssensor speichert Bild- bzw. Sensorrate, Lücken in der Aufnahme, Blitz und Auflösung (`qc`, `sampleQc`, `camQc`). Steht im Ergebnis, unter „Heute“ und als Übersicht der letzten 14 Tage im Gerätecheck (`qcSummary`). Nicht im Export.
+- Exportformat unverändert, keine Skill-Änderung nötig.
+- Versionsanzeige in den Einstellungen stand noch auf 1.8. README nachgezogen (Gesicht, Hörtest, `lab_hoer_khz`, Datenmodell).
+- Selbsttest 82/82.
+
 ## 1.10 (code 11) – 2026-12-12
 
 - **Hörtest bis 16 kHz:** siebte Tonhöhe 16 kHz (trennt die 30er von den 40ern deutlich besser als 14 kHz). „Hörschwelle 8–14 kHz“ rechnet weiter nur bis 14 kHz, damit der Verlauf vergleichbar bleibt.
@@ -9,6 +18,10 @@
 ## 1.9 (code 10) – 2026-12-11
 
 - **Hörtest** (unter „Training und Atmung“, etwa 3 min, Kopfhörer): pro Ohr 1, 2, 4, 8, 12 und 14 kHz, jeweils als Piep-Pulse von −70 dBFS in 5-dB-Schritten lauter bis zum Tippen, dann ein Kontroll-Anstieg ab 15 dB darunter (`hoerPick`). Höchstens −10 dBFS. Ergebnis: Hörschwelle 1–4 kHz, Hörschwelle 8–14 kHz, höchster gehörter Ton, Kurve je Ohr, Hinweis bei Seitenunterschied ab 10 dB, zu frühe Tipper gezählt. Werte relativ und unkalibriert (gleiche Lautstärke und Kopfhörer nötig), **nicht im Health-OS-Export**. Browser-Attrappe `window.KL_FAKE_HEAR = (ohr, hz) => dB`, `HOER_MS` abkürzbar. Selbsttest 65/65.
+
+## 1.8 (code 9) – 2026-12-07
+
+- **Design 2026** mit Akzent Rosé (gemeinsame Grundlage aus Breathe Well 2.9): Nachtblau mit Lichtschein, Karten ohne Rahmen, Pillen-Knöpfe, Modal mit Unschärfe. Mess-Ansicht, Reaktions-Fläche und Atem-Ball angepasst.
 
 ## 1.7 (code 8) – 2026-12-05
 

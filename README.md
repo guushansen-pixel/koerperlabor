@@ -8,7 +8,7 @@ für Daniels Health-OS-Chat.
 **Kein Medizinprodukt. Die Messgenauigkeit am Gerät ist nicht validiert**;
 alle Werte sind für den Vergleich mit sich selbst über die Zeit gedacht.
 
-APK: [dist/koerperlabor-1.1.apk](dist/koerperlabor-1.1.apk) (v1.1; die APK für v1.2 ist noch nicht gebaut)
+Aktuelle Version: 1.11 (siehe [CHANGELOG.md](CHANGELOG.md)). In `dist/` liegt noch die APK 1.5; die neue baut `.\build.ps1 -Release` am Laptop (Standardwerte 1.11 / 12).
 
 ## Tests
 
@@ -24,12 +24,14 @@ APK: [dist/koerperlabor-1.1.apk](dist/koerperlabor-1.1.apk) (v1.1; die APK für 
 | Sprung | Beschleunigung | 12 s | cm (höchster) | Flugzeit T zwischen Unter- und Überschreiten von 0,5 g, Höhe = g·T²/8 |
 | Atmung | Beschleunigung | 60 s | Atemzüge /min | Achse mit der größten langsamen Schwankung, Aufwärts-Durchgänge mit Hysterese |
 
-Dazu drei Einzeltests außerhalb des Morgen-Checks ("Training und Atmung"):
+Dazu Einzeltests außerhalb des Morgen-Checks. „Puls per Gesicht“ steht bei den Einzeltests und lässt sich in den Morgen-Check zuschalten; die übrigen stehen unter „Training und Atmung“:
 
 | Test | Sensor | Dauer | Ergebnis | Verfahren |
 |---|---|---|---|---|
 | Tempo-Wächter | Beschleunigung | bis 90 s | Median Ablassen in s, Wiederholungen, Heben, Anteil im Ziel | Richtung der Schwerkraft → Kippwinkel in der Ebene quer zur ruhigsten Achse; Umkehrpunkte ab 0,3 rad Gegenbewegung; Dauer je Phase = Zeit von 10 % bis 90 % des Wegs, hochgerechnet (Pausen zählen nicht). Erste Bewegung = Heben. Ende nach 6 s Ruhe |
 | Trittfrequenz | Beschleunigung | 30 s | Schritte /min | Betrag der Beschleunigung, Autokorrelation; kürzester Abstand, dessen Wert mindestens 40 % des höchsten erreicht |
+| Puls per Gesicht | Frontkamera | 40 s | Puls /min | Hautfarbe an Stirn und Wangen (rPPG, POS-Verfahren), Puls aus dem Spektrum, Güte aus dem Signal-Rausch-Abstand; Gesicht über die Android-Gesichtserkennung |
+| Hörtest | Kopfhörer | etwa 3–4 min | Hörschwelle 1–4 kHz, 8–14 kHz, höchster gehörter Ton | pro Ohr 1 bis 16 kHz, Piep-Pulse von −70 dBFS in 5-dB-Schritten lauter bis zum Tippen, dann Kontroll-Anstieg; unkalibriert |
 | Resonanz-Atmung | Rückkamera + Blitz | 5 × 75 s | Atemtempo mit der größten Pulsschwankung | je Stufe Pulsverlauf aus den Schlagabständen (4 Hz), Anteil genau bei der Atemfrequenz über ganze Atemzüge, Tal-zu-Gipfel in Schlägen /min; die ersten 10 s jeder Stufe fallen weg |
 
 Standard im Morgen-Check: Puls, Reaktion, Tapping, Zittern, Sprung (etwa
@@ -72,6 +74,14 @@ Oura-Ring steht aus.
 Bei unruhigem Signal (weniger als 60 % brauchbare Schlagabstände) wird die
 HRV weder angezeigt noch exportiert.
 
+Zwei Hilfen für die Prüfung am Gerät (ab 1.11): Der Verlauf zeigt neben Puls,
+RMSSD und Atmung die Oura-Nachtwerte aus HealthLog (niedrigster Puls,
+HRV-Schnitt, Atemfrequenz im Schlaf) mit mittlerem Abstand und Gleichlauf.
+Ein fester Abstand ist zu erwarten, weil Oura nachts und über Stunden misst;
+aussagekräftig ist, ob beide Kurven gemeinsam steigen und fallen. Und jede
+Messung speichert ihre Bild- bzw. Sensorrate; der Gerätecheck fasst die
+letzten 14 Tage zusammen.
+
 ## Exportformat
 
 ```
@@ -89,8 +99,10 @@ KOERPERLABOR-JSON-ENDE
 Felder: `lab_puls`, `lab_rmssd`, `lab_reaktion_ms`, `lab_tapping`,
 `lab_wach_ms`, `lab_wach_aussetzer`, `lab_merken`, `lab_zittern_mg`,
 `lab_balance_mg`, `lab_sprung_cm`,
-`lab_atem`, `lab_zeit`. Tempo-Wächter, Trittfrequenz und Resonanz-Atmung
-haben bewusst kein Exportfeld (`METRICS` ohne `json`). Das Format ist eine Schnittstelle zum Skill
+`lab_atem`, `lab_hoer_khz`, `lab_zeit`. Gesichtspuls, SDNN, Tempo-Wächter,
+Trittfrequenz, Resonanz-Atmung und die Hörschwellen haben bewusst kein
+Exportfeld (`METRICS` ohne `json`). Exportiert wird immer der Tageswert, also
+die erste Messung je Test; `lab_zeit` ist die Zeit der ersten Messung des Tages. Das Format ist eine Schnittstelle zum Skill
 `health-os-debrief` (Abschnitt "Morgen-Check: Körper-Labor-App").
 
 ## Datenmodell (localStorage)
@@ -99,7 +111,13 @@ haben bewusst kein Exportfeld (`METRICS` ohne `json`). Das Format ist eine Schni
   kanal}, reaktion: {ms, fehl}, tapping: {tps}, merken: {span}, zittern:
   {mg}, balance: {mg}, sprung: {cm, alle}, atem: {bpm, cv, breaths}, tempo: {reps, hin,
   rueck, ziel, treu, alle}, tritt: {spm, reg}, resonanz: {rate, swing, alle:
-  [{rate, swing, q, hr}]}}`. Eine
-  spätere Messung desselben Tages ersetzt die frühere.
+  [{rate, swing, q, hr}]}, gesicht: {hr, quality, …}, hoer: {R, L, mid, hoch,
+  grenze, …}, spaeter: {test: [ergebnis, …]}}`.
+- Jedes Ergebnis hat seit 1.11 `zeit` und bei Kamera- und Bewegungstests `qc:
+  {kind: 'cam'|'mot', hz, gaps, torch?, res?}` (Bild- bzw. Sensorrate, Lücken,
+  Blitz, Auflösung).
+- Die erste Messung eines Tests am Tag ist der Tageswert (Export, Schnitt,
+  Verlauf). Spätere landen in `spaeter` und lassen sich unter „Heute“ zum
+  Tageswert machen.
 - `koerperlabor.settings.v1`: `check` (Tests im Morgen-Check), `sound`,
   `lastExport`, `tempoZiel`, `schema`

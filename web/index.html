@@ -57,6 +57,7 @@ canvas.trace { width: 100%; height: 90px; display: block; margin-top: 10px; }
 #rs-ball { width: 150px; height: 150px; border-radius: 50%; margin: 6px auto 10px; background: radial-gradient(circle, var(--acc), #1E5F58); transform: scale(.45); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 12px 0; }
 .chips button.on { background: var(--acc); border-color: var(--acc); color: #06201D; font-weight: 600; }
+.ref-key { display: inline-block; width: 18px; vertical-align: middle; border-top: 2px dashed #C9B6E4; margin-right: 2px; }
 table.t { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; } table.t td { padding: 4px 6px; border-top: 1px solid var(--line); text-align: right; } table.t td:first-child { text-align: left; }
 .digit { font-size: 90px; font-weight: 700; text-align: center; min-height: 130px; }
 #modal { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; justify-content: center; }
@@ -183,6 +184,82 @@ function median(a) { if (!a.length) return NaN; const s = Array.from(a).sort((x,
 function baseline(m, days, before) {
   const v = Object.keys(days).filter(d => d < before).sort().slice(-14).map(d => val(days[d], m)).filter(x => x != null);
   return v.length >= 3 ? median(v) : null;
+}
+// Morgenwert schuetzen (1.11): Die erste Messung eines Tests am Tag bleibt Tageswert (Export,
+// Schnitt, Verlauf). Spaetere Messungen desselben Tests kommen nach d.spaeter[test].
+function keepResult(d, id, r) {
+  if (d[id] == null) { d[id] = r; return 'tag'; }
+  const sp = d.spaeter || (d.spaeter = {}); (sp[id] || (sp[id] = [])).push(r); return 'spaeter';
+}
+// Eine spaetere Messung zum Tageswert machen; der bisherige Tageswert wandert in die Liste.
+function useLater(d, id, i) {
+  const sp = d.spaeter && d.spaeter[id]; if (!sp || !sp[i]) return false;
+  const old = d[id]; d[id] = sp[i]; sp[i] = old;
+  sp.sort((a, b) => String(a.zeit || '').localeCompare(String(b.zeit || '')));
+  return true;
+}
+// Messqualitaet (1.11): Abtastrate und Luecken einer Aufnahme (t in Sekunden).
+// Luecke = Abstand ueber dem Dreifachen des ueblichen und ueber 0,1 s.
+function sampleQc(ts) {
+  const n = ts.length; if (n < 3) return null;
+  const span = ts[n - 1] - ts[0]; if (!(span > 0)) return null;
+  const dt = []; for (let i = 1; i < n; i++) dt.push(ts[i] - ts[i - 1]);
+  const md = median(dt); let gaps = 0; dt.forEach(x => { if (x > 3 * md && x > 0.1) gaps++; });
+  return { hz: Math.round((n - 1) / span * 10) / 10, gaps };
+}
+function qcText(q) {
+  if (!q || q.hz == null) return '';
+  return fmt(q.hz, 0) + (q.kind === 'cam' ? ' Bilder/s' : ' Sensorwerte/s') + (q.gaps ? ' · ' + q.gaps + ' Lücke' + (q.gaps > 1 ? 'n' : '') : ' · ohne Lücken') +
+    (q.torch === false ? ' · Blitz aus' : q.torch ? ' · Blitz an' : '') + (q.res ? ' · ' + q.res : '');
+}
+// Messqualitaet je Test ueber die letzten bis zu 14 Tage (Tageswerte und spaetere Messungen).
+function qcSummary(days) {
+  const out = {};
+  Object.keys(days).sort().slice(-14).forEach(dt => {
+    const d = days[dt]; if (!d) return;
+    const add = (id, r) => { if (!r || !r.qc || r.qc.hz == null) return; const o = out[id] || (out[id] = { id, kind: r.qc.kind, hz: [], gaps: 0, torchOff: 0 }); o.hz.push(r.qc.hz); o.gaps += r.qc.gaps || 0; if (r.qc.torch === false) o.torchOff++; };
+    Object.keys(d).forEach(id => { if (TESTS[id]) add(id, d[id]); });
+    if (d.spaeter) Object.keys(d.spaeter).forEach(id => (d.spaeter[id] || []).forEach(r => add(id, r)));
+  });
+  return Object.keys(out).map(id => { const o = out[id]; return { id, kind: o.kind, n: o.hz.length, hz: median(o.hz), lo: Math.min.apply(null, o.hz), gaps: o.gaps, torchOff: o.torchOff }; });
+}
+
+// Oura-Vergleich (1.11): Nachtwerte aus HealthLog ueber HealthOsBridge.history (ab HealthLog 1.7).
+// Oura-Tag = Datum des Aufwachens, passt also zur Morgenmessung desselben Datums.
+const OURA_OF = {
+  'puls.hr': { f: 'ruhepuls', label: 'niedrigster Puls der Nacht' },
+  'puls.rmssd': { f: 'hrv', label: 'HRV-Schnitt der Nacht' },
+  'atem.bpm': { f: 'atemfrequenz', label: 'Atemfrequenz im Schlaf' } };
+// Reine Funktion: Antwort von history() ({datum: {row: {...}}}) -> {datum: {hrv, ruhepuls, atemfrequenz}}
+function ouraFromHistory(raw) {
+  let j; try { j = typeof raw === 'string' ? JSON.parse(raw || '{}') : raw; } catch (e) { return {}; }
+  const out = {}; if (!j || typeof j !== 'object') return out;
+  Object.keys(j).forEach(dt => {
+    const r = j[dt] && j[dt].row; if (!/^\d{4}-\d\d-\d\d$/.test(dt) || !r) return;
+    const o = {}; ['hrv', 'ruhepuls', 'atemfrequenz'].forEach(k => { if (typeof r[k] === 'number' && isFinite(r[k])) o[k] = r[k]; });
+    if (Object.keys(o).length) out[dt] = o;
+  });
+  return out;
+}
+let ouraCache = null, ouraAt = 0;
+// null = keine Quelle (kein HealthLog oder zu alt), sonst {datum: werte}
+function ouraDays() {
+  if (window.KL_FAKE_OURA) return window.KL_FAKE_OURA;           // Attrappe fuer den Browser
+  if (!window.HealthOS || typeof window.HealthOS.history !== 'function') return null;
+  if (ouraCache && Date.now() - ouraAt < 60000) return ouraCache;
+  let raw = '';
+  try { raw = window.HealthOS.history(Object.keys(db.days).sort()[0] || today()); } catch (e) { raw = ''; }
+  ouraCache = raw ? ouraFromHistory(raw) : null; ouraAt = Date.now();
+  return ouraCache;
+}
+function ouraVal(m, dt, od) { const o = OURA_OF[m.k + '.' + m.f]; od = od === undefined ? ouraDays() : od; return o && od && od[dt] && od[dt][o.f] != null ? od[dt][o.f] : null; }
+// Reine Funktion: Paare [App, Oura] -> mittlerer Abstand, ab 7 Paaren auch der Gleichlauf (Korrelation).
+function ouraCompare(pairs) {
+  const n = pairs.length; if (n < 3) return null;
+  const a = pairs.map(p => p[0]), b = pairs.map(p => p[1]), ma = mean(a), mb = mean(b);
+  let r = null;
+  if (n >= 7) { let sab = 0, saa = 0, sbb = 0; for (let i = 0; i < n; i++) { sab += (a[i] - ma) * (b[i] - mb); saa += (a[i] - ma) ** 2; sbb += (b[i] - mb) ** 2; } r = saa && sbb ? sab / Math.sqrt(saa * sbb) : null; }
+  return { n, diff: ma - mb, r };
 }
 
 // ---------------------------------------------------------------- Signalverarbeitung
@@ -572,8 +649,17 @@ function motionRecorder() {
   return { S, stop() { window.removeEventListener('devicemotion', h); } };
 }
 
+// Messqualitaet einer Kamera-Aufnahme: Bildrate, Luecken, Blitz (nur Rueckkamera), Aufloesung.
+function camQc(ts, cam, withTorch) {
+  const q = sampleQc(ts); if (!q) return null;
+  const st = cam && cam.settings || {}, o = Object.assign({ kind: 'cam' }, q);
+  if (withTorch) o.torch = !!(cam && cam.torch);
+  if (st.width && st.height) o.res = st.width + '×' + st.height;
+  return o;
+}
+
 // ---------------------------------------------------------------- Testablauf
-const RUN = { active: false, token: 0, ids: [], i: 0, results: {}, cleanup: [] };
+const RUN = { active: false, token: 0, ids: [], i: 0, results: {}, cleanup: [], qc: null };   // qc: Messqualitaet der laufenden Aufnahme
 const body = html => { $('m-body').innerHTML = html; };
 function later(ms, fn) { const tok = RUN.token; return setTimeout(() => { if (RUN.active && tok === RUN.token) fn(); }, ms); }
 function cleanup(fn) { RUN.cleanup.push(fn); }
@@ -584,7 +670,7 @@ function startRun(ids) {
   $('meas').hidden = false; resetQuit(); location.hash = 'run'; nextTest();
 }
 function nextTest() {
-  runCleanup(); RUN.token++;
+  runCleanup(); RUN.token++; RUN.qc = null;
   if (RUN.i >= RUN.ids.length) { finishRun(); return; }
   const id = RUN.ids[RUN.i], T = TESTS[id];
   $('m-title').textContent = T.name;
@@ -600,10 +686,18 @@ function resultHtml(id, r) {
     return '<div class="center" style="margin:10px 0"><div class="muted small">' + m.label + '</div><div class="big">' +
       (v == null ? '–' : fmt(v, m.d) + ' <span class="small muted">' + m.unit + '</span>') + '</div>' +
       (b != null ? '<div class="muted small">dein Schnitt: ' + fmt(b, m.d) + ' ' + m.unit + '</div>' : '') + '</div>';
-  }).join('') + (TESTS[id].note ? '<div class="muted small center">' + TESTS[id].note(r) + '</div>' : '');
+  }).join('') + (TESTS[id].note ? '<div class="muted small center">' + TESTS[id].note(r) + '</div>' : '') +
+    (r && r.qc ? '<div class="muted small center">Messqualität: ' + qcText(r.qc) + '</div>' : '') + laterHint(id);
+}
+// Hinweis, wenn der Test heute schon einen Tageswert hat: Diese Messung wird zusaetzlich gespeichert.
+function laterHint(id) {
+  const d = db.days[today()], f = d && d[id]; if (!f) return '';
+  return '<div class="muted small center" style="margin-top:6px">Heute ' + (f.zeit ? 'um ' + f.zeit + ' ' : '') + 'schon gemessen. Diese Messung wird zusätzlich gespeichert; Tageswert und Export bleiben bei der ersten. Unter „Heute“ kannst du tauschen.</div>';
 }
 function showResult(id, r) {
-  runCleanup(); RUN.token++; RUN.results[id] = r; beep(880, 0.12);
+  runCleanup(); RUN.token++;
+  if (RUN.qc && r && !r.qc) r.qc = RUN.qc; RUN.qc = null;
+  RUN.results[id] = r; beep(880, 0.12);
   const last = RUN.i >= RUN.ids.length - 1;
   body(resultHtml(id, r) + '<button class="primary block" id="t-next">' + (last ? 'Fertig' : 'Weiter') + '</button><button class="ghost block" id="t-again">Wiederholen</button>');
   $('t-next').onclick = () => { RUN.i++; nextTest(); };
@@ -615,11 +709,13 @@ function showFail(id, msg) {
     (RUN.i >= RUN.ids.length - 1 ? 'Beenden' : 'Überspringen') + '</button>');
   $('t-again').onclick = nextTest; $('t-next').onclick = () => { RUN.i++; nextTest(); };
 }
-// Ergebnisse in den heutigen Tag schreiben (spaetere Messung ersetzt fruehere).
+// Ergebnisse in den heutigen Tag schreiben (erste Messung je Test bleibt Tageswert, siehe keepResult).
 function saveResults() {
   const ids = Object.keys(RUN.results); if (!ids.length) return false;
-  const d = db.days[today()] || (db.days[today()] = { datum: today() });
-  ids.forEach(id => { d[id] = RUN.results[id]; }); d.zeit = nowHM(); store(K.days, db.days); RUN.results = {};
+  const now = nowHM(), d = db.days[today()] || (db.days[today()] = { datum: today() });
+  ids.forEach(id => keepResult(d, id, Object.assign({ zeit: now }, RUN.results[id])));
+  if (!d.zeit) d.zeit = now;   // Zeit der ersten Messung des Tages (lab_zeit)
+  store(K.days, db.days); RUN.results = {};
   return true;
 }
 function finishRun() { const any = saveResults(); RUN.active = false; RUN.token++; runCleanup(); $('meas').hidden = true; location.replace(any ? '#done' : '#home'); }
@@ -645,7 +741,7 @@ function recordMotion(sec, hint, ok, fail) {
       if (el >= sec) {
         rec.stop(); beep(660, 0.3); buzz([120, 80, 120]);
         const S = rec.S, base = S.t.length ? S.t[0] : 0; for (let i = 0; i < S.t.length; i++) S.t[i] -= base;
-        if (S.t.length < sec * 5 + off) fail('Der Bewegungssensor liefert keine Daten.'); else ok(S);
+        if (S.t.length < sec * 5 + off) fail('Der Bewegungssensor liefert keine Daten.'); else { const q = sampleQc(S.t); RUN.qc = q && Object.assign({ kind: 'mot' }, q); ok(S); }
         return;
       }
       $('r-n').textContent = Math.ceil(sec - el); $('r-bar').style.width = (el / sec * 100) + '%'; later(200, tick);
@@ -723,7 +819,7 @@ const TESTS = {
             $('p-bar').style.width = Math.min(100, el / PULS_SEC * 100) + '%'; drawTrace($('p-trace'), S.r.slice(-150));
             if (el > 10) { const k = S.t.findIndex(x => x >= el - 10), live = analyzePPG(S.t.slice(k).map(x => x - S.t[k]), S.r.slice(k), 0); $('p-bpm').textContent = live ? Math.round(live.hr) : '–'; $('p-hint').innerHTML = live ? qualityDot(live.quality) : '<span class="qdot bad"></span>Kein Puls erkennbar, ruhig halten'; }
           }
-          if (el >= PULS_SEC) { cam.close(); buzz(120); const res = bestPPG(S, PULS_SKIP); if (res) ok(res); else fail('Kein Puls erkennbar. Finger locker auflegen, Blitz und Kamera bedecken.'); }
+          if (el >= PULS_SEC) { cam.close(); buzz(120); RUN.qc = camQc(S.t, cam, true); const res = bestPPG(S, PULS_SKIP); if (res) ok(res); else fail('Kein Puls erkennbar. Finger locker auflegen, Blitz und Kamera bedecken.'); }
         };
         later(4000, () => { if (!cam.frames) fail('Die Kamera liefert keine Bilder.'); });
       }).catch(e => { if (RUN.active && tok === RUN.token) fail('Kamera nicht verfügbar: ' + (e && (e.message || e.name) || 'unbekannter Fehler')); });
@@ -751,7 +847,7 @@ const TESTS = {
             $('f-bar').style.width = Math.min(100, el / (FACE_SEC + FACE_SKIP) * 100) + '%';
             if (el > 10) { const k = S.t.findIndex(x => x >= el - 10), live = analyzeFace({ t: S.t.slice(k), r: S.r.slice(k), g: S.g.slice(k), b: S.b.slice(k) }, 0); $('f-bpm').textContent = live ? Math.round(live.hr) : '–'; $('f-hint').innerHTML = live ? qualityDot(live.quality) : 'still halten'; }
           }
-          if (el >= FACE_SEC + FACE_SKIP) { cam.close(); buzz(120); const res = analyzeFace(S, FACE_SKIP); if (res) ok(res); else fail('Kein Puls erkennbar. Mehr Licht von vorn und still halten.'); }
+          if (el >= FACE_SEC + FACE_SKIP) { cam.close(); buzz(120); RUN.qc = camQc(S.t, cam, false); const res = analyzeFace(S, FACE_SKIP); if (res) ok(res); else fail('Kein Puls erkennbar. Mehr Licht von vorn und still halten.'); }
         };
         later(4000, () => { if (!cam.frames) fail('Die Frontkamera liefert keine Bilder.'); });
       }).catch(e => { if (RUN.active && tok === RUN.token) fail('Kamera nicht verfügbar: ' + (e && (e.message || e.name) || 'unbekannter Fehler')); });
@@ -885,7 +981,7 @@ const TESTS = {
               $('tw-n').textContent = R.fertig;
             }
             if (el >= TEMPO_SEC || (R && R.reps >= 2 && R.fertig >= R.reps && R.still > 6)) {
-              rec.stop(); beep(660, 0.3); buzz([120, 80, 120]);
+              rec.stop(); beep(660, 0.3); buzz([120, 80, 120]); { const q = sampleQc(S.t); RUN.qc = q && Object.assign({ kind: 'mot' }, q); }
               if (R && R.reps >= 2) ok({ reps: R.reps, hin: R.hin, rueck: R.rueck, ziel: R.ziel, treu: R.treu, alle: R.alle }); else fail('Keine Wiederholungen erkannt. Das Handy muss an einem Körperteil sitzen, der bei der Übung deutlich kippt.');
               return;
             }
@@ -911,10 +1007,10 @@ const TESTS = {
     note: r => '<table class="t">' + r.alle.map(x => '<tr><td>' + fmt(x.rate, 1) + ' /min' + (x.rate === r.rate ? ' ◀' : '') + '</td><td>' + (x.swing == null || x.q < MIN_QUALITY ? 'nicht gewertet' : fmt(x.swing, 1) + ' Schläge Schwankung') + '</td></tr>').join('') + '</table>' +
       '<div style="margin-top:8px">Bei ' + fmt(r.rate, 1) + ' Atemzügen pro Minute schwankte dein Puls am stärksten. Liegen zwei Stufen nah beieinander, ist der Unterschied nicht aussagekräftig; wiederhole die Suche an einem anderen Tag.</div>',
     start(ok, fail) {
-      const out = []; let k = 0;
+      const out = [], qcs = []; let k = 0;
       const pause = () => {
         runCleanup(); RUN.token++;
-        if (k >= RES_RATES.length) { const b = resonanzBest(out); if (b) ok({ rate: b.rate, swing: b.swing, alle: out }); else fail('In keiner Stufe war das Pulssignal brauchbar. Finger locker auflegen und ruhig halten.'); return; }
+        if (k >= RES_RATES.length) { const hz = qcs.map(q => q.hz); RUN.qc = hz.length ? { kind: 'cam', hz: median(hz), gaps: qcs.reduce((a, q) => a + q.gaps, 0), torch: qcs.every(q => q.torch) } : null; const b = resonanzBest(out); if (b) ok({ rate: b.rate, swing: b.swing, alle: out }); else fail('In keiner Stufe war das Pulssignal brauchbar. Finger locker auflegen und ruhig halten.'); return; }
         const l = out[out.length - 1];
         body('<div class="center"><div class="muted small">Stufe ' + k + ' von ' + RES_RATES.length + ' fertig</div><div class="big">' + (l.swing == null || l.q < MIN_QUALITY ? 'Signal zu unruhig' : fmt(l.swing, 1) + ' <span class="small muted">Schläge Schwankung</span>') + '</div>' +
           '<div class="muted small">Finger kurz weg, Hand lockern, normal atmen.</div></div><button class="primary block" id="rs-next">Weiter mit ' + fmt(RES_RATES[k], 1) + ' pro Minute</button>');
@@ -940,7 +1036,7 @@ const TESTS = {
             if (e !== ein) { ein = e; $('rs-txt').textContent = e ? 'Einatmen' : 'Ausatmen'; if (e) beep(520, 0.08); }
             $('rs-bar').style.width = Math.min(100, el / RES_SEC * 100) + '%';
             if (el >= RES_SEC) {
-              cam.close(); buzz(120);
+              cam.close(); buzz(120); { const q = camQc(S.t, cam, true); if (q) qcs.push(q); }
               const a = analyzePPG(S.t, S.r, RES_SKIP), c = analyzePPG(S.t, S.g, RES_SKIP), sc = x => x ? x.quality * x.beats : -1, best = sc(a) >= sc(c) ? a : c;
               out.push({ rate, swing: best ? rsaSwing(best.t, best.ibi, best.okIbi, rate) : null, q: best ? Math.round(best.quality * 100) / 100 : 0, hr: best ? Math.round(best.hr) : null });
               k++; pause();
@@ -1066,12 +1162,14 @@ function importDialog() {
 }
 
 // ---------------------------------------------------------------- Diagramm
-function drawChart(cv, pts, m) {
+const REF_COLOR = '#C9B6E4';
+function drawChart(cv, pts, m, ref) {
   const k = window.devicePixelRatio || 1, W = cv.clientWidth || 300, H = cv.clientHeight || 130, c = cv.getContext('2d');
   cv.width = W * k; cv.height = H * k; c.scale(k, k); c.clearRect(0, 0, W, H);
   c.font = '11px system-ui, sans-serif'; c.fillStyle = '#93A0AF';
-  let x0 = Math.min.apply(null, pts.map(p => p.x)), x1 = Math.max.apply(null, pts.map(p => p.x));
-  let y0 = Math.min.apply(null, pts.map(p => p.y)), y1 = Math.max.apply(null, pts.map(p => p.y));
+  const all = pts.concat(ref || []);   // ref: Vergleichskurve (Oura), gestrichelt
+  let x0 = Math.min.apply(null, all.map(p => p.x)), x1 = Math.max.apply(null, all.map(p => p.x));
+  let y0 = Math.min.apply(null, all.map(p => p.y)), y1 = Math.max.apply(null, all.map(p => p.y));
   if (x0 === x1) { x0 -= 43200000; x1 += 43200000; }
   const pad = (y1 - y0) * 0.15 || Math.abs(y1) * 0.1 || 1; y0 -= pad; y1 += pad;
   const L = 44, R = 10, T = 8, B = 18, X = x => L + (x - x0) / (x1 - x0) * (W - L - R), Y = y => T + (y1 - y) / (y1 - y0) * (H - T - B);
@@ -1079,6 +1177,10 @@ function drawChart(cv, pts, m) {
   for (let i = 0; i <= 2; i++) { const v = y0 + (y1 - y0) * i / 2, yy = Y(v); c.beginPath(); c.moveTo(L, yy); c.lineTo(W - R, yy); c.stroke(); c.fillText(fmt(v, m.d), L - 6, yy); }
   c.textBaseline = 'alphabetic'; c.textAlign = 'left'; c.fillText(dShort(dstr(new Date(x0))), L, H - 3);
   c.textAlign = 'right'; c.fillText(dShort(dstr(new Date(x1))), W - R, H - 3);
+  if (ref && ref.length) {
+    c.strokeStyle = REF_COLOR; c.lineWidth = 1.5; c.setLineDash([5, 4]); c.beginPath();
+    ref.forEach((p, i) => { if (i) c.lineTo(X(p.x), Y(p.y)); else c.moveTo(X(p.x), Y(p.y)); }); c.stroke(); c.setLineDash([]);
+  }
   c.strokeStyle = c.fillStyle = '#3FB6A8'; c.lineWidth = 2; c.beginPath();
   pts.forEach((p, i) => { if (i) c.lineTo(X(p.x), Y(p.y)); else c.moveTo(X(p.x), Y(p.y)); }); c.stroke();
   pts.forEach(p => { c.beginPath(); c.arc(X(p.x), Y(p.y), 3, 0, 2 * Math.PI); c.fill(); });
@@ -1087,13 +1189,31 @@ function drawChart(cv, pts, m) {
 // ---------------------------------------------------------------- Ansichten
 const view = $('view'), VIEWS = {};
 const TITLES = { home: 'Körper-Labor', done: 'Ergebnis', history: 'Verlauf', settings: 'Einstellungen', check: 'Gerätecheck', info: 'Was wird gemessen?' };
-function dayHtml(d) {
+// Messwerte eines Tests als kurze Zeile, z. B. "64 /min · 41 ms"
+function testVals(id, r) {
+  return METRICS.filter(m => m.k === id).map(m => { const v = val({ [id]: r }, m); return v == null ? '' : fmt(v, m.d) + ' ' + m.unit; }).filter(Boolean).join(' · ');
+}
+// Ein Tag: Tageswerte mit Schnitt, Oura-Nachtwert und Messqualitaet; darunter spaetere Messungen
+// (mit Knopf zum Tauschen, wenn swap gesetzt ist).
+function dayHtml(d, swap) {
+  const seen = {}, od = ouraDays();
   const rows = METRICS.map(m => {
     const v = val(d, m); if (v == null) return '';
-    const b = baseline(m, db.days, d.datum);
-    return '<div class="item"><div class="grow">' + m.label + (b != null ? '<div class="muted small">dein Schnitt ' + fmt(b, m.d) + '</div>' : '') + '</div><b>' + fmt(v, m.d) + ' ' + m.unit + '</b></div>';
+    const b = baseline(m, db.days, d.datum), o = ouraVal(m, d.datum, od), first = !seen[m.k]; seen[m.k] = 1;
+    const sub = [b != null ? 'dein Schnitt ' + fmt(b, m.d) : '', o != null ? 'Oura ' + fmt(o, m.d) : '', first && d[m.k].qc ? qcText(d[m.k].qc) : ''].filter(Boolean);
+    return '<div class="item"><div class="grow">' + m.label + (sub.length ? '<div class="muted small">' + sub.join(' · ') + '</div>' : '') + '</div><b>' + fmt(v, m.d) + ' ' + m.unit + '</b></div>';
   }).join('');
-  return rows || '<div class="muted small">Noch keine Messung.</div>';
+  let later = '';
+  if (d.spaeter) TEST_ORDER.forEach(id => (d.spaeter[id] || []).forEach((r, i) => {
+    const t = testVals(id, r); if (!t) return;
+    later += '<div class="item"><div class="grow">' + TESTS[id].name + (r.zeit ? ' · ' + r.zeit : '') + '<div class="muted small">' + t + (r.qc ? ' · ' + qcText(r.qc) : '') + '</div></div>' +
+      (swap ? '<button class="ghost small" data-sw="' + id + '" data-i="' + i + '">Als Tageswert</button>' : '') + '</div>';
+  }));
+  if (later) later = '<div class="muted small" style="margin-top:10px">Spätere Messungen (nicht im Export und nicht im Schnitt)</div>' + later;
+  return (rows || '<div class="muted small">Noch keine Messung.</div>') + later;
+}
+function bindSwap(d, again) {
+  view.querySelectorAll('[data-sw]').forEach(b => b.onclick = () => { if (useLater(d, b.dataset.sw, +b.dataset.i)) { store(K.days, db.days); again(); } });
 }
 function copyCard(d) {
   if (!METRICS.some(m => m.json && val(d, m) != null)) return '';          // nur Einzeltests ohne Export: nichts zu kopieren
@@ -1111,7 +1231,7 @@ VIEWS.home = () => {
   if (window.KL_TEST) h += '<div class="card small" id="selftest">Selbsttest: ' + KL_TEST.ok + ' OK, ' + KL_TEST.fail + ' Fehler</div>';
   h += '<div class="card"><h2>Morgen-Check</h2><div class="muted small">' + s.check.map(id => TESTS[id].name).join(' · ') + ' · etwa ' + Math.round(secs / 60 * 2) / 2 + ' min</div>' +
     '<button class="block primary" id="h-check">' + (d ? 'Noch einmal messen' : 'Morgen-Check starten') + '</button></div>';
-  h += '<div class="card"><h2>Heute' + (d && d.zeit ? ' · ' + d.zeit : '') + '</h2>' + dayHtml(d || { datum: today() }) + (d ? copyCard(d) : '') + '</div>';
+  h += '<div class="card"><h2>Heute' + (d && d.zeit ? ' · ' + d.zeit : '') + '</h2>' + dayHtml(d || { datum: today() }, true) + (d ? copyCard(d) : '') + '</div>';
   h += '<div class="card"><h2>Einzeltests</h2><div class="grid">' + CHECK_ORDER.map(id => '<button data-t="' + id + '">' + TESTS[id].name + '<span>' + durTxt(TESTS[id].dur) + '</span></button>').join('') + '</div></div>';
   h += '<div class="card"><h2>Training und Atmung</h2><div class="grid">' + TEST_ORDER.filter(id => TESTS[id].solo).map(id => '<button data-t="' + id + '">' + TESTS[id].name + '<span>' + durTxt(TESTS[id].dur) + '</span></button>').join('') + '</div><div class="muted small" style="margin-top:8px">Diese gehören nicht zum Morgen-Check und gehen nicht in den Health-OS-Export – außer dem höchsten gehörten Ton beim Hörtest (für das Körper-Alter in HealthLog).</div></div>';
   h += '<div class="row"><button class="grow" id="h-hist">Verlauf</button><button class="grow" id="h-info">Info</button><button class="grow" id="h-set">Mehr</button></div>';
@@ -1119,19 +1239,28 @@ VIEWS.home = () => {
   $('h-check').onclick = () => startRun(CHECK_ORDER.filter(id => s.check.indexOf(id) >= 0));
   view.querySelectorAll('[data-t]').forEach(b => b.onclick = () => startRun([b.dataset.t]));
   $('h-hist').onclick = () => go('history'); $('h-info').onclick = () => go('info'); $('h-set').onclick = () => go('settings');
-  if (d) bindCopy(d);
+  if (d) { bindCopy(d); bindSwap(d, VIEWS.home); }
 };
 VIEWS.done = () => {
   const d = db.days[today()]; if (!d) { render('home'); return; }
-  view.innerHTML = '<div class="card"><h2>Heute · ' + (d.zeit || '') + '</h2>' + dayHtml(d) + '</div>' + copyCard(d) + '<button class="block" id="d-home">Fertig</button>';
-  bindCopy(d); $('d-home').onclick = () => history.back();
+  view.innerHTML = '<div class="card"><h2>Heute · ' + (d.zeit || '') + '</h2>' + dayHtml(d, true) + '</div>' + copyCard(d) + '<button class="block" id="d-home">Fertig</button>';
+  bindCopy(d); bindSwap(d, VIEWS.done); $('d-home').onclick = () => history.back();
 };
 VIEWS.history = () => {
-  const dates = Object.keys(db.days).sort();
-  const charts = METRICS.map((m, i) => ({ m, i, pts: dates.map(dt => ({ x: new Date(dt + 'T12:00').getTime(), y: val(db.days[dt], m) })).filter(p => p.y != null) })).filter(c => c.pts.length);
-  view.innerHTML = charts.length ? charts.map(c => '<div class="card"><h2>' + c.m.label + ' (' + c.m.unit + ')</h2><canvas class="chart" id="ch' + c.i + '"></canvas></div>').join('')
+  const dates = Object.keys(db.days).sort(), od = ouraDays(), X = dt => new Date(dt + 'T12:00').getTime();
+  const charts = METRICS.map((m, i) => ({ m, i, pts: dates.map(dt => ({ x: X(dt), y: val(db.days[dt], m) })).filter(p => p.y != null) })).filter(c => c.pts.length);
+  charts.forEach(c => {
+    const o = OURA_OF[c.m.k + '.' + c.m.f]; if (!o || !od) return;
+    const from = dates[0], ref = Object.keys(od).sort().filter(dt => dt >= from && od[dt][o.f] != null);
+    c.ref = ref.map(dt => ({ x: X(dt), y: od[dt][o.f] }));
+    const cmp = ouraCompare(dates.map(dt => [val(db.days[dt], c.m), ouraVal(c.m, dt, od)]).filter(p => p[0] != null && p[1] != null));
+    c.txt = '<span class="ref-key"></span> Oura: ' + o.label + '. ' + (!cmp ? 'Noch zu wenige Tage mit beiden Werten (ab 3).' :
+      'An ' + cmp.n + ' Tagen beides: die App liegt im Schnitt ' + fmt(Math.abs(cmp.diff), c.m.d) + ' ' + c.m.unit + (cmp.diff >= 0 ? ' darüber' : ' darunter') +
+      (cmp.r != null ? ', Gleichlauf r = ' + fmt(cmp.r, 2) + ' (1 = beide steigen und fallen gemeinsam, 0 = kein Zusammenhang)' : '; Gleichlauf ab 7 Tagen') + '.');
+  });
+  view.innerHTML = charts.length ? charts.map(c => '<div class="card"><h2>' + c.m.label + ' (' + c.m.unit + ')</h2><canvas class="chart" id="ch' + c.i + '"></canvas>' + (c.txt ? '<div class="muted small" style="margin-top:6px">' + c.txt + '</div>' : '') + '</div>').join('')
     : '<div class="card muted small">Noch keine Messungen.</div>';
-  charts.forEach(c => drawChart($('ch' + c.i), c.pts, c.m));
+  charts.forEach(c => drawChart($('ch' + c.i), c.pts, c.m, c.ref));
 };
 VIEWS.settings = () => {
   const s = db.settings;
@@ -1140,18 +1269,33 @@ VIEWS.settings = () => {
     '<div class="card"><h2>Allgemein</h2><label class="c"><input type="checkbox" id="s-snd"' + (s.sound ? ' checked' : '') + '> Töne</label>' +
     '<button class="block" id="s-check">Gerätecheck (Sensoren prüfen)</button></div>' +
     '<div class="card"><h2>Daten</h2><div class="row"><button class="grow" id="s-exp">Backup</button><button class="grow" id="s-imp">Einspielen</button></div></div>' +
-    '<div class="muted small">Körper-Labor v1.8 · kein Medizinprodukt</div>';
+    '<div class="muted small">Körper-Labor v1.11 · kein Medizinprodukt</div>';
   view.querySelectorAll('[data-c]').forEach(c => c.onchange = () => {
     s.check = CHECK_ORDER.filter(id => view.querySelector('[data-c="' + id + '"]').checked); store(K.set, s);
   });
   $('s-snd').onchange = e => { s.sound = e.target.checked; store(K.set, s); };
   $('s-check').onclick = () => go('check'); $('s-exp').onclick = exportDialog; $('s-imp').onclick = importDialog;
 };
+// Messqualitaet der echten Messungen (letzte 14 Tage): Bildrate mit aufgelegtem Finger, Sensorrate.
+function qcCard() {
+  const L = qcSummary(db.days);
+  return '<div class="card"><h2>Messqualität deiner Messungen</h2>' + (L.length ? '<table class="t small">' + L.map(q =>
+    '<tr><td>' + TESTS[q.id].name + '</td><td>' + fmt(q.hz, 0) + (q.kind === 'cam' ? ' Bilder/s' : ' Werte/s') + (q.lo < q.hz * 0.8 ? ' (min. ' + fmt(q.lo, 0) + ')' : '') +
+    (q.gaps ? ' · ' + q.gaps + ' Lücken' : '') + (q.torchOff ? ' · ' + q.torchOff + '× ohne Blitz' : '') + '</td><td class="muted">' + q.n + '×</td></tr>').join('') + '</table>'
+    : '<div class="small muted">Noch keine Messung mit Qualitätsangaben (ab Version 1.11).</div>') +
+    '<div class="small muted" style="margin-top:6px">Median der letzten 14 Tage. Puls und HRV brauchen etwa 25 Bilder/s und mehr, die Bewegungstests etwa 50 Werte/s.</div></div>';
+}
+function ouraCard() {
+  const od = ouraDays(), n = od ? Object.keys(od).length : 0;
+  return '<div class="card"><h2>Oura über HealthLog</h2><div class="small">' + (od ? (n ? '<span class="good">verbunden</span> · ' + n + ' Nächte mit Oura-Werten. Puls, HRV und Atmung zeigen sie im Verlauf zum Vergleich.' : 'HealthLog antwortet, hat aber noch keine Oura-Werte für deinen Zeitraum.')
+    : '<span class="muted">Nicht verfügbar.</span> Dafür muss HealthLog ab Version 1.7 installiert und mit Oura verbunden sein.') + '</div></div>';
+}
 // Zeigt, welche Sensoren in dieser Umgebung wirklich Daten liefern.
 let checkStop = null;
 VIEWS.check = () => {
   view.innerHTML = '<div class="card"><h2>Bewegungssensor</h2><div id="k-mot" class="small">wird geprüft …</div></div>' +
-    '<div class="card"><h2>Kamera und Blitz</h2><div id="k-cam" class="small muted">Noch nicht geprüft.</div><button class="block" id="k-go">Kamera prüfen</button></div>';
+    '<div class="card"><h2>Kamera und Blitz</h2><div id="k-cam" class="small muted">Noch nicht geprüft.</div><button class="block" id="k-go">Kamera prüfen</button></div>' +
+    qcCard() + ouraCard();
   const rec = motionRecorder(); let cam = null;
   checkStop = () => { rec.stop(); if (cam) cam.close(); checkStop = null; };
   setTimeout(() => {
@@ -1372,6 +1516,35 @@ function klTests() {
   t('Text: JSON mit lab_-Feldern', j && j.lab_puls === 58.4 && j.lab_rmssd === 42 && j.lab_reaktion_ms === 285 && j.lab_sprung_cm === 24.5 && j.lab_zeit === '06:40' && !('lab_atem' in j));
   const bad = labText({ datum: '2026-11-14', puls: { hr: 70, rmssd: 90, quality: 0.4 } });
   t('Text: HRV bei schlechtem Signal nicht im Export', bad.includes('HRV: nicht gewertet') && bad.indexOf('lab_rmssd') < 0);
+  // 1.11: Morgenwert schuetzen
+  const md = { datum: '2026-12-13', zeit: '06:50' };
+  const k1 = keepResult(md, 'puls', { hr: 58, rmssd: 45, quality: 0.9, zeit: '06:50' }), k2 = keepResult(md, 'puls', { hr: 74, rmssd: 30, quality: 0.9, zeit: '16:10' });
+  const mj = dayJson(md);
+  t('Morgenwert: zweite Messung ersetzt die erste nicht', k1 === 'tag' && k2 === 'spaeter' && md.puls.hr === 58 && md.spaeter.puls.length === 1 && md.spaeter.puls[0].hr === 74);
+  t('Morgenwert: Export und Zeit bleiben bei der ersten', mj.lab_puls === 58 && mj.lab_zeit === '06:50' && !/74|16:10|spaeter/.test(labText(md)), JSON.stringify(mj));
+  t('Morgenwert: spaetere Messung zaehlt nicht im Schnitt', baseline(METRICS[0], { '2026-12-10': { puls: { hr: 60 } }, '2026-12-11': { puls: { hr: 60 } }, '2026-12-12': { puls: { hr: 60 }, spaeter: { puls: [{ hr: 90 }] } } }, '2026-12-13') === 60);
+  t('Morgenwert: tauschen', useLater(md, 'puls', 0) && md.puls.hr === 74 && md.spaeter.puls[0].hr === 58 && !useLater(md, 'puls', 5) && !useLater(md, 'sprung', 0));
+  t('Morgenwert: Tagesansicht zeigt spaetere Messung mit Tausch-Knopf', /Spätere Messungen/.test(dayHtml(md, true)) && /data-sw="puls"/.test(dayHtml(md, true)) && !/data-sw/.test(dayHtml(md, false)));
+  // 1.11: Messqualitaet
+  const qts = []; for (let i = 0; i < 300; i++) qts.push(i / 30 + (i >= 150 ? 0.5 : 0));
+  const q1 = sampleQc(qts);
+  t('Messqualitaet: Bildrate und Luecke', q1 && near(q1.hz, 300 / 10.5 * 299 / 300, 0.2) && q1.gaps === 1, JSON.stringify(q1));
+  t('Messqualitaet: gleichmaessig ohne Luecke', (() => { const a = []; for (let i = 0; i < 600; i++) a.push(i / 60 + (rnd() - 0.5) * 0.004); const q = sampleQc(a); return q && near(q.hz, 60, 0.5) && q.gaps === 0; })());
+  t('Messqualitaet: zu kurz = keine Angabe', sampleQc([0, 1]) === null && qcText(null) === '');
+  t('Messqualitaet: Text', qcText({ kind: 'cam', hz: 29.6, gaps: 0, torch: true }) === '30 Bilder/s · ohne Lücken · Blitz an');
+  const qs = qcSummary({ '2026-12-12': { puls: { hr: 60, qc: { kind: 'cam', hz: 30, gaps: 0, torch: true } }, sprung: { cm: 30, qc: { kind: 'mot', hz: 60, gaps: 2 } } },
+    '2026-12-13': { puls: { hr: 60, qc: { kind: 'cam', hz: 20, gaps: 1, torch: false } }, spaeter: { puls: [{ hr: 70, qc: { kind: 'cam', hz: 28, gaps: 0, torch: true } }] }, reaktion: { ms: 280 } } });
+  const qp = qs.find(q => q.id === 'puls');
+  t('Messqualitaet: Zusammenfassung je Test', qs.length === 2 && qp.n === 3 && qp.hz === 28 && qp.lo === 20 && qp.gaps === 1 && qp.torchOff === 1, JSON.stringify(qs));
+  t('Messqualitaet: nicht im Export', !/qc|Bilder/.test(labText({ datum: '2026-12-13', puls: { hr: 60, rmssd: 40, quality: 0.9, qc: { kind: 'cam', hz: 30, gaps: 0 } } })));
+  // 1.11: Oura-Vergleich
+  const hist = JSON.stringify({ '2026-12-11': { row: { hrv: 44, ruhepuls: 52, atemfrequenz: 13.2, schlaf_h: 7 }, oura: 'x' }, '2026-12-12': { row: { hrv: 'n/a' } }, 'kw': { row: { hrv: 1 } } });
+  const ou = ouraFromHistory(hist);
+  t('Oura: Werte aus dem HealthLog-Verlauf', ou['2026-12-11'] && ou['2026-12-11'].hrv === 44 && ou['2026-12-11'].ruhepuls === 52 && ou['2026-12-11'].atemfrequenz === 13.2 && !ou['2026-12-12'] && !ou.kw, JSON.stringify(ou));
+  t('Oura: kaputte Antwort = leer', Object.keys(ouraFromHistory('kaputt')).length === 0 && Object.keys(ouraFromHistory('')).length === 0);
+  t('Oura: passende Groesse je Messwert', ouraVal(METRICS[0], '2026-12-11', ou) === 52 && ouraVal(METRICS[1], '2026-12-11', ou) === 44 && ouraVal(METRICS.find(m => m.k === 'reaktion'), '2026-12-11', ou) === null);
+  const oc = ouraCompare([[60, 52], [62, 55], [58, 50], [65, 57], [61, 53], [59, 52], [63, 54]]);
+  t('Oura: Abstand und Gleichlauf', oc && oc.n === 7 && near(oc.diff, 7.86, 0.01) && oc.r > 0.9 && ouraCompare([[1, 2], [2, 3]]) === null && ouraCompare([[1, 2], [2, 3], [3, 1]]).r === null, JSON.stringify(oc));
   t('Import lehnt Fremddaten ab', importText('{"app":"healthlog","days":{}}') !== null && importText('x') !== null);
   console.log('Selbsttest: ' + ok + ' OK, ' + fail + ' Fehler');
   return { ok, fail };
