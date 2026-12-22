@@ -8,15 +8,15 @@ für Daniels Health-OS-Chat.
 **Kein Medizinprodukt. Die Messgenauigkeit am Gerät ist nicht validiert**;
 alle Werte sind für den Vergleich mit sich selbst über die Zeit gedacht.
 
-Aktuelle Version: 1.11 (siehe [CHANGELOG.md](CHANGELOG.md)). In `dist/` liegt noch die APK 1.5; die neue baut `.\build.ps1 -Release` am Laptop (Standardwerte 1.11 / 12).
+Aktuelle Version: 1.12 (siehe [CHANGELOG.md](CHANGELOG.md)). In `dist/` liegt noch die APK 1.5; die neue baut `.\build.ps1 -Release` am Laptop (Standardwerte 1.12 / 13).
 
 ## Tests
 
 | Test | Sensor | Dauer | Ergebnis | Verfahren |
 |---|---|---|---|---|
 | Puls & HRV | Rückkamera + Blitz | 60 s | Puls /min, RMSSD ms | Mittlere Helligkeit je Bild (Rot und Grün), auf 30 Hz, Trend über 1 s abgezogen, Gipfel mit Parabel-Verfeinerung, Schlagabstände ±25 % um den Median |
-| Reaktion | Touch | ~30 s | Median in ms | 6 Durchgänge, der erste zählt nicht, zufällige Wartezeit 1,5–4 s |
-| Wach-Check | Touch | 3 min | Median in ms, Aussetzer | wie der Vigilanztest der Schlafforschung (PVT) in Kurzform: Reiz nach 1–4 s, laufender Zähler; Aussetzer = Reaktion ab 500 ms oder nach 3 s verpasst; nicht im Standard-Check |
+| Reaktion | Touch | ~30 s | Median in ms | 6 Durchgänge, der erste zählt nicht, zufällige Wartezeit 1,5–4 s; unter 100 ms gilt als zu früh |
+| Wach-Check | Touch | 3 min | Median in ms, Aussetzer | wie der Vigilanztest der Schlafforschung (PVT) in Kurzform: Reiz nach 1–4 s, laufender Zähler; Aussetzer = Reaktion ab 500 ms oder nach 3 s verpasst, unter 100 ms zu früh; nicht im Standard-Check |
 | Tapping | Touch | 10 s | Tipps pro Sekunde | ab dem ersten Tipp |
 | Zahlen merken | Touch | ~70 s | Ziffernspanne | ab 4 Ziffern, Ende nach zwei Fehlern bei einer Länge |
 | Zittern | Beschleunigung | 15 s | Milli-g | Anteile ab etwa 3 Hz (Signal minus 0,26-s-Mittel), RMS über alle Achsen |
@@ -82,6 +82,9 @@ aussagekräftig ist, ob beide Kurven gemeinsam steigen und fallen. Und jede
 Messung speichert ihre Bild- bzw. Sensorrate; der Gerätecheck fasst die
 letzten 14 Tage zusammen.
 
+Geht die App während einer Messung in den Hintergrund, bricht der Test ab
+(ab 1.12), statt mit einer Lücke weiterzurechnen.
+
 ## Exportformat
 
 ```
@@ -121,3 +124,5 @@ die erste Messung je Test; `lab_zeit` ist die Zeit der ersten Messung des Tages.
   Tageswert machen.
 - `koerperlabor.settings.v1`: `check` (Tests im Morgen-Check), `sound`,
   `lastExport`, `tempoZiel`, `schema`
+- `koerperlabor.vorimport.v1`: `{at, settings, days}`, der Stand vor dem
+  letzten Einspielen eines Backups (Einstellungen → zurückholen)
