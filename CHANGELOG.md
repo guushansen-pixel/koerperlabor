@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.12 (code 13) – 2026-12-22
+
+Durchsicht des ganzen Codes; jeder Fehler vorher im Browser nachgestellt.
+
+- **Fix Kamera-Zeit:** Bei einer Bildpause über 150 ms sprang die Messzeit um Sekunden (zwei Uhren gemischt), Puls, Gesicht und Resonanz-Atmung konnten dadurch zu früh enden oder falsch rechnen. Jetzt eine Uhr für alles (`frameClock`, `frameLoop`).
+- **Fix Zahlen merken:** Ein Doppeltipp auf die letzte Ziffer machte aus einer richtigen Antwort einen Fehler und startete zwei Runden zugleich.
+- **Fix Hörtest:** Nach einem schnellen Tipp lief die alte Stufe weiter, der nächste Ton wurde doppelt so schnell lauter. Der Ton verstummt jetzt auch sofort beim Tippen.
+- **Backup einspielen:** Der bisherige Stand wird vorher beiseitegelegt und lässt sich in den Einstellungen zurückholen (`undoImport`). Unlesbare Einträge fallen weg (`cleanDays`); ein unbekannter Test im Backup legte bisher die Startseite lahm.
+- **App im Hintergrund:** Eine laufende Messung bricht mit Hinweis ab (`onHidden`), Kamera und Blitz gehen aus. Die Resonanz-Atmung behält fertige Stufen.
+- **Ergebnisse sofort gesichert:** Im Morgen-Check nach jedem „Weiter“, nicht erst am Ende.
+- **Reaktion und Wach-Check:** Tipps unter 100 ms zählen als zu früh (geraten), nicht als Reaktion.
+- **Eigener Schnitt** zählt die letzten 14 Tage mit Messung des jeweiligen Tests. Bisher bekamen seltene Tests wie der Hörtest nie einen Schnitt.
+- **Tagesbericht an HealthLog** nur noch, wenn der Tag Exportwerte hat (bisher ging bei reinen Einzeltests ein leerer Bericht hinaus).
+- Kleineres: „Mehr“ heißt jetzt „Einstellungen“. Die Zurück-Geste schließt offene Fenster. Nach verweigerter Kamera kommt ein klarer Hinweis statt einer zweiten Abfrage. Leere Testauswahl wird erklärt. Kein „NaN“ bei sehr unruhigem Puls.
+- Exportformat unverändert, keine Skill-Änderung nötig. Selbsttest 88/88.
+
 ## 1.11 (code 12) – 2026-12-13
 
 - **Morgenwert geschützt:** Die erste Messung eines Tests am Tag bleibt der Tageswert (Export, eigener Schnitt, Verlauf, `lab_zeit`). Spätere Messungen desselben Tests überschreiben ihn nicht mehr, sondern stehen unter „Heute“ als „Spätere Messungen“ und lassen sich dort per „Als Tageswert“ tauschen (`keepResult`, `useLater`, Feld `spaeter` im Tag). Das Ergebnis sagt dazu, wenn heute schon gemessen wurde.
